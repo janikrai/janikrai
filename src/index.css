@@ -111,3 +111,12 @@
   background: rgba(255, 255, 255, 0.2);
   border-radius: 2px;
 }
+
+video:fullscreen,
+video:-webkit-full-screen {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain !important;
+  object-position: center !important;
+}
+

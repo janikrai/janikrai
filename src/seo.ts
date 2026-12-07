@@ -9,6 +9,7 @@ export const DEFAULT_SHARE_IMAGE_HEIGHT = 414;
 export const DEFAULT_SHARE_IMAGE_TYPE = 'image/png';
 
 const STILL_DIMENSIONS: Record<string, { width: number; height: number }> = {
+  'https://janikrai.b-cdn.net/Stills/Salomon%20-%20Unbound.jpg': { width: 3276, height: 1512 },
   'https://janikrai.b-cdn.net/Stills/Bandits/Bandits10.jpeg': { width: 3800, height: 2522 },
   'https://janikrai.b-cdn.net/Stills/Into-the-heat/Into-the-heat1.jpeg': { width: 3198, height: 2126 },
   'https://janikrai.b-cdn.net/Stills/farm-to-table/farm-to-table_1.jpg': { width: 3624, height: 2484 },
@@ -106,7 +107,8 @@ export function getProjectShareImage(project: Project): {
   type: string;
   alt: string;
 } {
-  const stillUrl = project.stills?.[0];
+  const stillUrl =
+    project.stills?.[0] || (!project.previewOnly ? project.teaserPosterUrl : undefined);
   if (stillUrl) {
     const dims = STILL_DIMENSIONS[stillUrl];
     const isPng = /\.png(\?.*)?$/i.test(stillUrl);

@@ -3,6 +3,7 @@ import { Project } from './types';
 export const SELECTED_PROJECT_ORDER: string[] = [
   'this-is-home',
   'into-the-heat',
+  'unbound',
   'nurses-see-it-all',
   'farm-to-table',
   'for-her',
@@ -13,6 +14,7 @@ export const SELECTED_PROJECT_ORDER: string[] = [
 export const ARCHIVE_PROJECT_ORDER: string[] = [
   'this-is-home',
   'into-the-heat',
+  'unbound',
   'nurses-see-it-all',
   'farm-to-table',
   'for-her',
@@ -26,7 +28,7 @@ export const ARCHIVE_PROJECT_ORDER: string[] = [
   'life-at-sea',
 ];
 
-export const ARCHIVE_YEARS: string[] = ['2024', '2023', '2022', '2021', '2020'];
+export const ARCHIVE_YEARS: string[] = ['2026', '2024', '2023', '2022', '2021', '2020'];
 
 export const PROJECTS: Project[] = [
   {
@@ -104,6 +106,24 @@ Sound: Adrian Bellaire
 Colourist: Clinton Homouth
 Colour House: Artjail
 VFX: Zee Khan`,
+  },
+  {
+    id: 'unbound',
+    name: 'Unbound',
+    client: 'Salomon',
+    year: '2026',
+    tags: ['Selected', 'Archive'],
+    videoUrl: 'https://janikrai.b-cdn.net/Final%20Films/Salomon_Unbound_30_16x9_Social.mp4.mov',
+    teaserUrl: 'https://janikrai.b-cdn.net/Final%20Films/Salomon_Unbound_30_16x9_Social.mp4.mov',
+    teaserPosterUrl: 'https://janikrai.b-cdn.net/Stills/Salomon%20-%20Unbound.jpg',
+    ratio: 'contain',
+    credits: `Director: Janik Rai
+DP: Chris Ajtony
+PM: Manuel Thompson
+Editor: Steven Tsinokas
+Sound: Adrian Bellaire
+Colourist: Clinton Homuth
+VFX: Miguel Fernandes`,
   },
   {
     id: 'nurses-see-it-all',
