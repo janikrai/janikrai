@@ -192,7 +192,7 @@ function PooledPreviewMedia({
     if (!host) return;
     const wasPaused = v.paused;
     attachElementToHost(host, v);
-    v.className = 'w-full h-[132.6%] shrink-0 object-cover object-center pointer-events-none select-none';
+    v.className = 'w-full h-full object-cover object-center pointer-events-none select-none';
     v.style.opacity = '';
     v.style.zIndex = '';
     v.muted = true;
@@ -366,7 +366,7 @@ function PooledPreviewMedia({
         >
           <canvas
             ref={sharedMirrorCanvasRef}
-            className="w-full h-[132.6%] shrink-0 object-cover object-center pointer-events-none select-none"
+            className="w-full h-full object-cover object-center pointer-events-none select-none"
           />
         </div>
       </div>
@@ -647,7 +647,7 @@ function ArchiveTile({
     if (isInView && !isOverlayOpen && !isTabHidden) {
       const wasPaused = v.paused;
       attachElementToHost(host, v);
-      v.className = 'w-full h-[132.6%] shrink-0 object-cover object-center pointer-events-none select-none';
+      v.className = 'w-full h-full object-cover object-center pointer-events-none select-none';
       v.style.opacity = '';
       v.style.zIndex = '';
       v.muted = true;
@@ -742,7 +742,7 @@ function ArchiveTile({
           >
             <canvas
               ref={sharedMirrorCanvasRef}
-              className='w-full h-[132.6%] shrink-0 object-cover object-center pointer-events-none select-none'
+              className='w-full h-full object-cover object-center pointer-events-none select-none'
             />
           </div>
         </div>
@@ -921,6 +921,7 @@ function MainView() {
   const [mobilePlayingMap, setMobilePlayingMap] = useState<Record<string, boolean>>({});
   const [isArchiveSalomonReady, setIsArchiveSalomonReady] = useState(false);
   const [hasVideoError, setHasVideoError] = useState(false);
+  const [hasPlaybackBlocked, setHasPlaybackBlocked] = useState(false);
   const [hasPlayerFirstFrame, setHasPlayerFirstFrame] = useState(false);
   const [isBioExpanded, setIsBioExpanded] = useState(false);
 
@@ -1088,6 +1089,10 @@ function MainView() {
   const salomonPendingResetSeekRef = useRef<boolean>(false);
   const salomonPreviewPendingSeekRef = useRef<number | null>(null);
   const salomonPreviewSeekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const salomonRevealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const salomonParkingHostRef = useRef<HTMLDivElement | null>(null);
+  const salomonAutoplayWantedRef = useRef<boolean>(false);
+  const salomonTapMutedFallbackRef = useRef<boolean>(false);
 
   // Stop film audio and reset viewer mute choice when closing back to portfolio
   useEffect(() => {
@@ -1517,12 +1522,16 @@ function MainView() {
     if (!proj) return null;
 
     const v = document.createElement('video');
-    v.src = proj.videoUrl;
     v.muted = true;
+    v.defaultMuted = true;
     v.loop = true;
     v.playsInline = true;
     v.preload = 'auto';
+    v.setAttribute('muted', '');
+    v.setAttribute('loop', '');
     v.setAttribute('playsinline', '');
+    v.setAttribute('webkit-playsinline', '');
+    v.src = proj.videoUrl;
 
     v.addEventListener('play', () => salomonHandlersRef.current?.onPlay());
     v.addEventListener('playing', () => salomonHandlersRef.current?.onPlaying());
@@ -1544,11 +1553,76 @@ function MainView() {
     return v;
   }, []);
 
+  // Start or unlock Salomon playback synchronously inside click/tap so iOS Safari allows playback immediately
+  const primeSalomonPlaybackOnTap = useCallback(
+    (fromPreview: boolean) => {
+      previewHandoffIdRef.current = fromPreview ? CONTINUOUS_PREVIEW_PROJECT_ID : null;
+      salomonAutoplayWantedRef.current = true;
+      salomonTapMutedFallbackRef.current = false;
+
+      const v = getSalomonVideo();
+      if (!v) return;
+
+      if (!v.isConnected && salomonParkingHostRef.current) {
+        attachElementToHost(salomonParkingHostRef.current, v);
+        salomonOwnerRef.current = 'parked';
+      }
+
+      const preferMuted = viewerMutedPrefRef.current === true;
+      v.playsInline = true;
+      v.loop = true;
+      v.setAttribute('playsinline', '');
+      v.setAttribute('webkit-playsinline', '');
+      v.volume = savedVolumeRef.current > 0 ? savedVolumeRef.current : 1;
+      v.muted = preferMuted;
+
+      if (!fromPreview) {
+        if (v.readyState >= 1 && Math.abs(v.currentTime) > 0.1) {
+          salomonPendingResetSeekRef.current = true;
+          try {
+            v.currentTime = 0;
+          } catch {
+            salomonPendingResetSeekRef.current = false;
+          }
+        } else {
+          salomonPendingResetSeekRef.current = false;
+        }
+      }
+
+      const p = v.play();
+      if (p !== undefined) {
+        p.catch((err) => {
+          if (err && err.name === 'AbortError') return;
+          if (!v.muted) {
+            v.muted = true;
+            salomonTapMutedFallbackRef.current = true;
+            setIsMuted(true);
+            const retry = v.play();
+            if (retry !== undefined) {
+              retry.catch(() => {
+                if (selectedProjectRef.current?.id === CONTINUOUS_PREVIEW_PROJECT_ID) {
+                  setHasPlaybackBlocked(true);
+                }
+              });
+            }
+          } else if (selectedProjectRef.current?.id === CONTINUOUS_PREVIEW_PROJECT_ID) {
+            setHasPlaybackBlocked(true);
+          }
+        });
+      }
+    },
+    [getSalomonVideo]
+  );
+
   useEffect(() => {
     return () => {
       if (salomonPreviewSeekTimerRef.current) {
         clearTimeout(salomonPreviewSeekTimerRef.current);
         salomonPreviewSeekTimerRef.current = null;
+      }
+      if (salomonRevealTimerRef.current) {
+        clearTimeout(salomonRevealTimerRef.current);
+        salomonRevealTimerRef.current = null;
       }
       const v = salomonVideoRef.current;
       if (v) {
@@ -1597,20 +1671,20 @@ function MainView() {
       (activeCategory === 'Selected' || isAboutOpen);
 
     if (shouldPlay) {
-      const wasPaused = v.paused;
       attachElementToHost(host, v);
-      v.className = 'w-full h-[132.6%] shrink-0 object-cover object-center pointer-events-none select-none';
+      v.className = 'w-full h-full object-cover object-center pointer-events-none select-none';
       v.style.opacity = '';
       v.style.zIndex = '';
       v.muted = true;
       v.loop = true;
+      v.playsInline = true;
       salomonOwnerRef.current = 'preview-mobile';
       if (v.readyState >= 2) {
         setMobilePlayingMap((prev) =>
           prev[CONTINUOUS_PREVIEW_PROJECT_ID] ? prev : { ...prev, [CONTINUOUS_PREVIEW_PROJECT_ID]: true }
         );
       }
-      if (wasPaused && v.paused) {
+      if (v.paused) {
         v.play().catch(() => {});
       }
     } else if (salomonOwnerRef.current === 'preview-mobile') {
@@ -1663,6 +1737,7 @@ function MainView() {
     const isComingFromActivePreview =
       prevId === null &&
       v.isConnected &&
+      salomonOwnerRef.current !== 'parked' &&
       (previewHandoffIdRef.current === CONTINUOUS_PREVIEW_PROJECT_ID ||
         (isDesktopRef.current
           ? activeTeaserRef.current.id === CONTINUOUS_PREVIEW_PROJECT_ID
@@ -1670,6 +1745,7 @@ function MainView() {
     previewHandoffIdRef.current = null;
     prevSelectedProjectIdRef.current = currentId;
 
+    const savedTimeBeforeMove = Number.isFinite(v.currentTime) ? v.currentTime : 0;
     const wasAlreadyReady = isComingFromActivePreview && v.readyState >= 2;
     const wasPlaying = !v.paused;
 
@@ -1680,18 +1756,34 @@ function MainView() {
     }
 
     attachElementToHost(host, v);
-    v.className = `w-full shrink-0 ${isFullscreenRef.current ? 'h-full object-contain' : 'h-[132.6%] object-cover'} object-center pointer-events-none select-none bg-black`;
+    if (
+      isComingFromActivePreview &&
+      savedTimeBeforeMove > 0.05 &&
+      v.readyState >= 1 &&
+      Math.abs(v.currentTime - savedTimeBeforeMove) > 0.25
+    ) {
+      try {
+        v.currentTime = savedTimeBeforeMove;
+      } catch {
+        // Ignore seek errors on unbuffered ranges
+      }
+    }
+
+    v.className = `w-full h-full ${isFullscreenRef.current ? 'object-contain' : 'object-cover'} object-center pointer-events-none select-none bg-black`;
     v.style.opacity = '';
     v.style.zIndex = '';
     v.loop = true;
+    v.playsInline = true;
     salomonOwnerRef.current = 'player';
     videoRef.current = v;
+    salomonAutoplayWantedRef.current = true;
 
     if (playerSalomonExitCanvasRef.current) {
       playerSalomonExitCanvasRef.current.style.opacity = '0';
     }
 
     setHasVideoError(false);
+    setHasPlaybackBlocked(false);
     setIsCreditsOpen(false);
     setIsStillsOpen(false);
     preCreditsVolume.current = 1;
@@ -1704,7 +1796,8 @@ function MainView() {
       playbackSessionRef.current !== sessionId ||
       selectedProjectRef.current?.id !== CONTINUOUS_PREVIEW_PROJECT_ID;
 
-    const preferMuted = viewerMutedPrefRef.current === true;
+    const preferMuted = viewerMutedPrefRef.current === true || salomonTapMutedFallbackRef.current;
+    salomonTapMutedFallbackRef.current = false;
     v.volume = savedVolumeRef.current > 0 ? savedVolumeRef.current : 1;
     v.muted = preferMuted;
     setIsMuted(preferMuted);
@@ -1728,8 +1821,9 @@ function MainView() {
       setIsBuffering(!wasAlreadyReady);
       setIsPlaying(wasPlaying);
     } else {
-      v.pause();
-      if (v.readyState >= 1 && Math.abs(v.currentTime) > 0.1) {
+      const needsResetSeek = v.readyState >= 1 && Math.abs(v.currentTime) > 0.1;
+      if (needsResetSeek) {
+        v.pause();
         salomonPendingResetSeekRef.current = true;
         try {
           v.currentTime = 0;
@@ -1744,7 +1838,7 @@ function MainView() {
       setProgress(0);
       setHasPlayerFirstFrame(false);
       setIsBuffering(true);
-      setIsPlaying(false);
+      setIsPlaying(!v.paused);
     }
 
     if (!isComingFromActivePreview || !wasAlreadyReady) {
@@ -1770,6 +1864,7 @@ function MainView() {
             return;
           }
           setIsPlaying(true);
+          setHasPlaybackBlocked(false);
           if (v.readyState >= 2 && !salomonPendingResetSeekRef.current) {
             setIsBuffering(false);
             if (isComingFromActivePreview && wasAlreadyReady) {
@@ -1787,6 +1882,7 @@ function MainView() {
           if (preferMuted) {
             setIsPlaying(false);
             setIsBuffering(false);
+            setHasPlaybackBlocked(true);
             return;
           }
           v.muted = true;
@@ -1800,6 +1896,7 @@ function MainView() {
                   return;
                 }
                 setIsPlaying(true);
+                setHasPlaybackBlocked(false);
                 if (v.readyState >= 2 && !salomonPendingResetSeekRef.current) {
                   setIsBuffering(false);
                   if (isComingFromActivePreview && wasAlreadyReady) {
@@ -1815,6 +1912,7 @@ function MainView() {
                 if (isStale()) return;
                 setIsPlaying(false);
                 setIsBuffering(false);
+                setHasPlaybackBlocked(true);
               });
           }
         });
@@ -1822,6 +1920,8 @@ function MainView() {
 
     return () => {
       cancelled = true;
+      salomonAutoplayWantedRef.current = false;
+      salomonTapMutedFallbackRef.current = false;
       if (rvfcFallbackTimer) {
         clearTimeout(rvfcFallbackTimer);
         rvfcFallbackTimer = null;
@@ -1887,8 +1987,8 @@ function MainView() {
 
   useEffect(() => {
     if (selectedProject?.id === CONTINUOUS_PREVIEW_PROJECT_ID && salomonVideoRef.current) {
-      salomonVideoRef.current.className = `w-full shrink-0 ${
-        isFullscreen ? 'h-full object-contain' : 'h-[132.6%] object-cover'
+      salomonVideoRef.current.className = `w-full h-full ${
+        isFullscreen ? 'object-contain' : 'object-cover'
       } object-center pointer-events-none select-none bg-black`;
     }
   }, [selectedProject?.id, isFullscreen]);
@@ -1938,6 +2038,7 @@ function MainView() {
     }
 
     setHasVideoError(false);
+    setHasPlaybackBlocked(false);
     setHasPlayerFirstFrame(false);
     setIsCreditsOpen(false);
     setIsStillsOpen(false);
@@ -1989,6 +2090,7 @@ function MainView() {
             return;
           }
           setIsPlaying(true);
+          setHasPlaybackBlocked(false);
           if (typeof vWithRvfc.requestVideoFrameCallback !== 'function') {
             if (video.readyState >= 2) markFrameReady();
           } else if (video.readyState >= 2) {
@@ -2001,6 +2103,7 @@ function MainView() {
           if (preferMuted) {
             setIsPlaying(false);
             setIsBuffering(false);
+            setHasPlaybackBlocked(true);
             return;
           }
           // Autoplay with sound blocked; fallback to muted autoplay
@@ -2015,6 +2118,7 @@ function MainView() {
                   return;
                 }
                 setIsPlaying(true);
+                setHasPlaybackBlocked(false);
                 if (typeof vWithRvfc.requestVideoFrameCallback !== 'function') {
                   if (video.readyState >= 2) markFrameReady();
                 } else if (video.readyState >= 2) {
@@ -2026,6 +2130,7 @@ function MainView() {
                 // Blocked completely; show visible Play control gracefully
                 setIsPlaying(false);
                 setIsBuffering(false);
+                setHasPlaybackBlocked(true);
               });
           }
         });
@@ -2100,6 +2205,10 @@ function MainView() {
     const activeId = selectedProjectRef.current?.id;
     if (!video || !activeId) return;
     if (video.paused) {
+      setHasPlaybackBlocked(false);
+      if (activeId === CONTINUOUS_PREVIEW_PROJECT_ID) {
+        salomonAutoplayWantedRef.current = true;
+      }
       const sessionId = playbackSessionRef.current;
       video.play()
         .then(() => {
@@ -2108,12 +2217,17 @@ function MainView() {
             return;
           }
           setIsPlaying(true);
+          setHasPlaybackBlocked(false);
         })
         .catch(() => {
           if (playbackSessionRef.current !== sessionId || selectedProjectRef.current?.id !== activeId) return;
           setIsPlaying(false);
+          setHasPlaybackBlocked(true);
         });
     } else {
+      if (activeId === CONTINUOUS_PREVIEW_PROJECT_ID) {
+        salomonAutoplayWantedRef.current = false;
+      }
       video.pause();
       setIsPlaying(false);
     }
@@ -2314,6 +2428,10 @@ function MainView() {
   const scheduleSalomonPreviewReveal = useCallback(
     (v: HTMLVideoElement, owner: SalomonVideoOwner) => {
       const applyReady = () => {
+        if (salomonRevealTimerRef.current) {
+          clearTimeout(salomonRevealTimerRef.current);
+          salomonRevealTimerRef.current = null;
+        }
         if (salomonOwnerRef.current !== owner || salomonPreviewPendingSeekRef.current !== null) return;
         if (owner === 'preview-desktop') {
           if (latestPreviewIdRef.current === CONTINUOUS_PREVIEW_PROJECT_ID) {
@@ -2337,6 +2455,13 @@ function MainView() {
         vWithRvfc.requestVideoFrameCallback(() => {
           applyReady();
         });
+        // Safari throttles rVFC on opacity: 0 containers; reveal cleanly once a frame is decoded
+        if (salomonRevealTimerRef.current) clearTimeout(salomonRevealTimerRef.current);
+        salomonRevealTimerRef.current = setTimeout(() => {
+          if (v.readyState >= 2) {
+            applyReady();
+          }
+        }, 120);
       } else {
         applyReady();
       }
@@ -2354,6 +2479,7 @@ function MainView() {
           return;
         }
         setIsPlaying(true);
+        setHasPlaybackBlocked(false);
       }
     },
     onPlaying: () => {
@@ -2366,6 +2492,7 @@ function MainView() {
           return;
         }
         setIsPlaying(true);
+        setHasPlaybackBlocked(false);
         setIsBuffering(false);
         if (!salomonPendingResetSeekRef.current && v.readyState >= 2) {
           const vWithRvfc = v as HTMLVideoElement & {
@@ -2532,7 +2659,8 @@ function MainView() {
     onLoadedMetadata: () => {
       const v = salomonVideoRef.current;
       if (!v) return;
-      if (salomonOwnerRef.current === 'player') {
+      const owner = salomonOwnerRef.current;
+      if (owner === 'player') {
         if (selectedProjectRef.current?.id !== CONTINUOUS_PREVIEW_PROJECT_ID) return;
         handleLoadedMetadata();
         return;
@@ -2555,18 +2683,70 @@ function MainView() {
               }
             }
           }, 1500);
+          return;
         }
+      }
+      const shouldResumePreview =
+        !selectedProjectRef.current &&
+        !isTabHiddenRef.current &&
+        ((owner === 'preview-desktop' &&
+          latestPreviewIdRef.current === CONTINUOUS_PREVIEW_PROJECT_ID &&
+          !isAboutOpenRef.current &&
+          !isArchiveActive) ||
+          (owner === 'preview-mobile' &&
+            filteredProjectsRef.current[mobileIndexRef.current]?.id === CONTINUOUS_PREVIEW_PROJECT_ID &&
+            (activeCategoryRef.current === 'Selected' || isAboutOpenRef.current)) ||
+          owner === 'preview-archive-tile');
+      if (shouldResumePreview && v.paused) {
+        v.muted = true;
+        v.playsInline = true;
+        v.loop = true;
+        v.play().catch(() => {});
       }
     },
     onLoadedData: () => {
       const v = salomonVideoRef.current;
       if (!v) return;
       const owner = salomonOwnerRef.current;
-      if (owner === 'player') return;
+      if (owner === 'player') {
+        if (
+          selectedProjectRef.current?.id === CONTINUOUS_PREVIEW_PROJECT_ID &&
+          !salomonPendingResetSeekRef.current &&
+          salomonAutoplayWantedRef.current &&
+          v.paused
+        ) {
+          const preferMuted = viewerMutedPrefRef.current === true;
+          v.muted = preferMuted;
+          v.play().catch(() => {
+            if (!preferMuted) {
+              v.muted = true;
+              setIsMuted(true);
+              v.play().catch(() => setHasPlaybackBlocked(true));
+            } else {
+              setHasPlaybackBlocked(true);
+            }
+          });
+        }
+        return;
+      }
       if (salomonPreviewPendingSeekRef.current !== null) return;
       if (owner === 'preview-desktop' && latestPreviewIdRef.current !== CONTINUOUS_PREVIEW_PROJECT_ID) {
         v.pause();
         return;
+      }
+      const shouldPlayPreview =
+        !selectedProjectRef.current &&
+        !isTabHiddenRef.current &&
+        ((owner === 'preview-desktop' && !isAboutOpenRef.current && !isArchiveActive) ||
+          (owner === 'preview-mobile' &&
+            filteredProjectsRef.current[mobileIndexRef.current]?.id === CONTINUOUS_PREVIEW_PROJECT_ID &&
+            (activeCategoryRef.current === 'Selected' || isAboutOpenRef.current)) ||
+          owner === 'preview-archive-tile');
+      if (shouldPlayPreview && v.paused) {
+        v.muted = true;
+        v.playsInline = true;
+        v.loop = true;
+        v.play().catch(() => {});
       }
       if (v.readyState >= 2) {
         scheduleSalomonPreviewReveal(v, owner);
@@ -2579,26 +2759,39 @@ function MainView() {
       if (owner === 'player') {
         if (
           selectedProjectRef.current?.id === CONTINUOUS_PREVIEW_PROJECT_ID &&
-          !salomonPendingResetSeekRef.current &&
-          !hasPlayerFirstFrameRef.current &&
-          v.readyState >= 2 &&
-          !v.paused
+          !salomonPendingResetSeekRef.current
         ) {
-          setIsBuffering(false);
-          const vWithRvfc = v as HTMLVideoElement & {
-            requestVideoFrameCallback?: (cb: () => void) => number;
-          };
-          if (typeof vWithRvfc.requestVideoFrameCallback === 'function') {
-            vWithRvfc.requestVideoFrameCallback(() => {
-              if (
-                selectedProjectRef.current?.id === CONTINUOUS_PREVIEW_PROJECT_ID &&
-                !salomonPendingResetSeekRef.current
-              ) {
-                setHasPlayerFirstFrame(true);
+          if (salomonAutoplayWantedRef.current && v.paused) {
+            const preferMuted = viewerMutedPrefRef.current === true;
+            v.muted = preferMuted;
+            v.play().catch(() => {
+              if (!preferMuted) {
+                v.muted = true;
+                setIsMuted(true);
+                v.play().catch(() => setHasPlaybackBlocked(true));
+              } else {
+                setHasPlaybackBlocked(true);
               }
             });
-          } else {
-            setHasPlayerFirstFrame(true);
+          }
+          if (!hasPlayerFirstFrameRef.current && v.readyState >= 2 && !v.paused) {
+            setIsBuffering(false);
+            setHasPlaybackBlocked(false);
+            const vWithRvfc = v as HTMLVideoElement & {
+              requestVideoFrameCallback?: (cb: () => void) => number;
+            };
+            if (typeof vWithRvfc.requestVideoFrameCallback === 'function') {
+              vWithRvfc.requestVideoFrameCallback(() => {
+                if (
+                  selectedProjectRef.current?.id === CONTINUOUS_PREVIEW_PROJECT_ID &&
+                  !salomonPendingResetSeekRef.current
+                ) {
+                  setHasPlayerFirstFrame(true);
+                }
+              });
+            } else {
+              setHasPlayerFirstFrame(true);
+            }
           }
         }
         return;
@@ -2607,6 +2800,20 @@ function MainView() {
       if (owner === 'preview-desktop' && latestPreviewIdRef.current !== CONTINUOUS_PREVIEW_PROJECT_ID) {
         v.pause();
         return;
+      }
+      const shouldPlayPreview =
+        !selectedProjectRef.current &&
+        !isTabHiddenRef.current &&
+        ((owner === 'preview-desktop' && !isAboutOpenRef.current && !isArchiveActive) ||
+          (owner === 'preview-mobile' &&
+            filteredProjectsRef.current[mobileIndexRef.current]?.id === CONTINUOUS_PREVIEW_PROJECT_ID &&
+            (activeCategoryRef.current === 'Selected' || isAboutOpenRef.current)) ||
+          owner === 'preview-archive-tile');
+      if (shouldPlayPreview && v.paused) {
+        v.muted = true;
+        v.playsInline = true;
+        v.loop = true;
+        v.play().catch(() => {});
       }
       if (v.readyState >= 2) {
         scheduleSalomonPreviewReveal(v, owner);
@@ -2934,6 +3141,11 @@ function MainView() {
 
   return (
     <div className="relative min-h-screen w-full bg-bg text-ink selection:bg-ink selection:text-bg">
+      <div
+        ref={salomonParkingHostRef}
+        aria-hidden="true"
+        className="fixed left-0 top-0 w-px h-px overflow-hidden opacity-[0.001] pointer-events-none -z-50"
+      />
 
       {/* Navigation */}
       <nav
@@ -3143,7 +3355,12 @@ function MainView() {
                     aria-hidden={!isExpanded}
                     onClick={() => {
                       if (isContinuousSameSourceProject(project)) {
-                        previewHandoffIdRef.current = project.id;
+                        const isHoveredPreviewReady = Boolean(
+                          activeTeaserRef.current.id === project.id &&
+                            salomonVideoRef.current &&
+                            salomonVideoRef.current.isConnected
+                        );
+                        primeSalomonPlaybackOnTap(isHoveredPreviewReady);
                       }
                     }}
                     {...rowInteractionProps}
@@ -3210,7 +3427,10 @@ function MainView() {
                     salomonOwnerRef={salomonOwnerRef}
                     onBeforeOpen={(proj) => {
                       if (isContinuousSameSourceProject(proj)) {
-                        previewHandoffIdRef.current = proj.id;
+                        const isTileReady = Boolean(
+                          salomonVideoRef.current && salomonVideoRef.current.isConnected
+                        );
+                        primeSalomonPlaybackOnTap(isTileReady);
                       }
                     }}
                   />
@@ -3285,7 +3505,7 @@ function MainView() {
                           >
                             <canvas
                               ref={mobileSalomonMirrorCanvasRef}
-                              className="w-full h-[132.6%] shrink-0 object-cover object-center pointer-events-none select-none"
+                              className="w-full h-full object-cover object-center pointer-events-none select-none"
                             />
                           </div>
                         </div>
@@ -3402,7 +3622,12 @@ function MainView() {
                         state={{ from: '/' }}
                         onClick={() => {
                           if (isContinuousSameSourceProject(project)) {
-                            previewHandoffIdRef.current = project.id;
+                            const isCardActive = Boolean(
+                              filteredProjectsRef.current[mobileIndexRef.current]?.id === project.id &&
+                                salomonVideoRef.current &&
+                                salomonVideoRef.current.isConnected
+                            );
+                            primeSalomonPlaybackOnTap(isCardActive);
                           }
                         }}
                         className={`absolute inset-0 flex flex-col items-center justify-end px-8 pb-16 sm:pb-20 text-inherit no-underline focus:outline-none focus:ring-1 focus:ring-ink/40 transition-opacity duration-300 ${
@@ -3583,8 +3808,8 @@ function MainView() {
                   >
                     <canvas
                       ref={playerSalomonExitCanvasRef}
-                      className={`w-full shrink-0 ${
-                        isFullscreen ? 'h-full object-contain' : 'h-[132.6%] object-cover'
+                      className={`w-full h-full ${
+                        isFullscreen ? 'object-contain' : 'object-cover'
                       } object-center pointer-events-none select-none`}
                       style={{ opacity: 0, objectFit: isFullscreen ? 'contain' : 'cover', objectPosition: 'center' }}
                     />
@@ -3698,10 +3923,53 @@ function MainView() {
                   src={getProjectPoster(selectedProject)}
                   alt=""
                   aria-hidden="true"
-                  className={`absolute inset-0 w-full h-full ${isFullscreen ? 'object-contain' : 'object-cover'} pointer-events-none select-none`}
+                  className={`absolute inset-0 w-full h-full ${isFullscreen ? 'object-contain' : 'object-cover'} object-center pointer-events-none select-none`}
                 />
               )}
             </div>
+
+            {/* Playback Blocked Fallback (e.g. Safari Low Power Mode or strict direct-link block) */}
+            {hasPlaybackBlocked && !isPlaying && !hasVideoError && !isCreditsOpen && !isStillsOpen && (
+              <div
+                className="relative z-50 flex items-center justify-center"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setHasPlaybackBlocked(false);
+                    const v = videoRef.current;
+                    const activeId = selectedProjectRef.current?.id;
+                    if (v && activeId) {
+                      if (activeId === CONTINUOUS_PREVIEW_PROJECT_ID) {
+                        salomonAutoplayWantedRef.current = true;
+                      }
+                      const sessionId = ++playbackSessionRef.current;
+                      v.muted = viewerMutedPrefRef.current === true;
+                      setIsMuted(v.muted);
+                      v.play()
+                        .then(() => {
+                          if (playbackSessionRef.current !== sessionId || selectedProjectRef.current?.id !== activeId) {
+                            v.pause();
+                            return;
+                          }
+                          setIsPlaying(true);
+                          setHasPlaybackBlocked(false);
+                        })
+                        .catch(() => {
+                          if (playbackSessionRef.current !== sessionId || selectedProjectRef.current?.id !== activeId) return;
+                          setHasPlaybackBlocked(true);
+                        });
+                    }
+                  }}
+                  aria-label={`Play ${selectedProject.name}`}
+                  className="font-main text-[15.6px] leading-[22px] text-ink px-6 py-2.5 border border-white/30 bg-black/65 hover:border-white/80 transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-white/80"
+                >
+                  Play
+                </button>
+              </div>
+            )}
 
             {/* Blocked Autoplay / Video Error Fallback */}
             {hasVideoError && (
