@@ -2708,8 +2708,7 @@ function MainView() {
         !isTabHiddenRef.current &&
         ((owner === 'preview-desktop' &&
           latestPreviewIdRef.current === projectId &&
-          !isAboutOpenRef.current &&
-          !isArchiveActive) ||
+          !isAboutOpenRef.current) ||
           (owner === 'preview-mobile' &&
             filteredProjectsRef.current[mobileIndexRef.current]?.id === projectId &&
             (activeCategoryRef.current === 'Selected' || isAboutOpenRef.current)) ||
@@ -2754,7 +2753,7 @@ function MainView() {
       const shouldPlayPreview =
         !selectedProjectRef.current &&
         !isTabHiddenRef.current &&
-        ((owner === 'preview-desktop' && !isAboutOpenRef.current && !isArchiveActive) ||
+        ((owner === 'preview-desktop' && !isAboutOpenRef.current) ||
           (owner === 'preview-mobile' &&
             filteredProjectsRef.current[mobileIndexRef.current]?.id === projectId &&
             (activeCategoryRef.current === 'Selected' || isAboutOpenRef.current)) ||
@@ -2821,7 +2820,7 @@ function MainView() {
       const shouldPlayPreview =
         !selectedProjectRef.current &&
         !isTabHiddenRef.current &&
-        ((owner === 'preview-desktop' && !isAboutOpenRef.current && !isArchiveActive) ||
+        ((owner === 'preview-desktop' && !isAboutOpenRef.current) ||
           (owner === 'preview-mobile' &&
             filteredProjectsRef.current[mobileIndexRef.current]?.id === projectId &&
             (activeCategoryRef.current === 'Selected' || isAboutOpenRef.current)) ||
