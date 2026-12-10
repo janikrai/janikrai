@@ -30,8 +30,7 @@ const MAX_CACHED_VIDEOS = 16;
 
 const isImageTeaser = (url: string) => /\.(gif|webp|png|jpe?g)(\?.*)?$/i.test(url);
 
-const isContinuousSameSourceProject = (project: Project | null | undefined) =>
-  Boolean(project && project.videoUrl && project.teaserUrl === project.videoUrl);
+const isContinuousSameSourceProject = (_project: Project | null | undefined) => false;
 
 type SharedVideoOwner =
   | 'parked'
@@ -301,6 +300,10 @@ function PooledPreviewMedia({
       if (pendingSeekRef.current === null) {
         if (!(savedTime > 0.05 && el.readyState === 0)) {
           if (el.paused) {
+            el.muted = true;
+            el.defaultMuted = true;
+            el.playsInline = true;
+            el.loop = true;
             el.play().catch(() => {});
           }
           if (el.readyState >= 2) {
@@ -416,6 +419,10 @@ function PooledPreviewMedia({
               if (pendingSeekRef.current !== null) {
                 pendingSeekRef.current = null;
                 if (latestPreviewIdRef.current === project.id && shouldPlay && el.paused) {
+                  el.muted = true;
+                  el.defaultMuted = true;
+                  el.playsInline = true;
+                  el.loop = true;
                   el.play().catch(() => {});
                 }
                 if (el.readyState >= 2) {
@@ -438,6 +445,10 @@ function PooledPreviewMedia({
           return;
         }
         if (shouldPlay && el.paused) {
+          el.muted = true;
+          el.defaultMuted = true;
+          el.playsInline = true;
+          el.loop = true;
           el.play().catch(() => {});
         }
         if (el.readyState >= 2) {
@@ -466,6 +477,10 @@ function PooledPreviewMedia({
           }
         }
         if (shouldPlay) {
+          el.muted = true;
+          el.defaultMuted = true;
+          el.playsInline = true;
+          el.loop = true;
           el.play().catch(() => {});
         }
         if (el.readyState >= 2) {
@@ -482,6 +497,10 @@ function PooledPreviewMedia({
           return;
         }
         if (shouldPlay && el.paused) {
+          el.muted = true;
+          el.defaultMuted = true;
+          el.playsInline = true;
+          el.loop = true;
           el.play().catch(() => {});
         }
         if (el.readyState >= 2) {
@@ -540,6 +559,7 @@ function PooledPreviewMedia({
         width: '100%',
         height: '100%',
         objectFit: 'cover',
+        objectPosition: 'center',
         opacity: isVisible ? 1 : 0,
         zIndex,
         pointerEvents: 'none',
@@ -693,6 +713,9 @@ function ArchiveTile({
         video.load();
       }
       if (!pendingSeekRef.current) {
+        video.muted = true;
+        video.playsInline = true;
+        video.loop = true;
         video.play().catch(() => {});
         if (video.readyState >= 2) {
           setIsVideoReady(true);
@@ -768,6 +791,9 @@ function ArchiveTile({
               requestVideoFrameCallback?: (cb: () => void) => number;
             };
             if (!isDesktop && isInView && !isOverlayOpen && !isTabHidden) {
+              el.muted = true;
+              el.playsInline = true;
+              el.loop = true;
               el.play().catch(() => {});
             }
             if (typeof el.requestVideoFrameCallback === 'function') {
@@ -820,7 +846,7 @@ function ArchiveTile({
             pendingSeekRef.current = false;
             setIsVideoReady(false);
           }}
-          className='absolute inset-0 w-full h-full object-cover pointer-events-none'
+          className='absolute inset-0 w-full h-full object-cover object-center pointer-events-none'
           style={{ opacity: isVideoReady ? 1 : 0 }}
         />
       )}
@@ -1464,6 +1490,9 @@ function MainView() {
             videoEl.dataset.pendingSeek = '1';
             videoEl.currentTime = target;
           } else if (videoEl.dataset.pendingSeek !== '1') {
+            videoEl.muted = true;
+            videoEl.playsInline = true;
+            videoEl.loop = true;
             videoEl.play().catch(() => {});
           }
         } else {
@@ -2058,6 +2087,7 @@ function MainView() {
     preCreditsVolume.current = 1;
     setProgress(0);
     setCurrentTime(0);
+    setDuration(0);
     setIsControlsVisible(true);
     setIsBuffering(true);
 
@@ -2073,9 +2103,18 @@ function MainView() {
       selectedProjectRef.current?.id !== activeProjectId;
 
     const preferMuted = viewerMutedPrefRef.current === true;
+    video.playsInline = true;
+    video.loop = true;
     video.volume = savedVolumeRef.current > 0 ? savedVolumeRef.current : 1;
     video.muted = preferMuted;
     setIsMuted(preferMuted);
+    if (video.readyState >= 1 && Math.abs(video.currentTime) > 0.05) {
+      try {
+        video.currentTime = 0;
+      } catch {
+        // Ignore seek errors on unbuffered ranges
+      }
+    }
 
     const markFrameReady = () => {
       if (!isStale()) setHasPlayerFirstFrame(true);
@@ -3539,6 +3578,9 @@ function MainView() {
                             const el = e.currentTarget;
                             delete el.dataset.pendingSeek;
                             if (isCurrent && !isTeaserReleased && !isTabHidden && (activeCategory === 'Selected' || isAboutOpen)) {
+                              el.muted = true;
+                              el.playsInline = true;
+                              el.loop = true;
                               el.play().catch(() => {});
                             }
                             const vWithRvfc = el as HTMLVideoElement & {
@@ -3596,7 +3638,7 @@ function MainView() {
                             delete e.currentTarget.dataset.pendingSeek;
                             setMobilePlayingMap(prev => ({ ...prev, [project.id]: false }));
                           }}
-                          className={`absolute inset-0 w-full h-full object-cover ${
+                          className={`absolute inset-0 w-full h-full object-cover object-center ${
                             hasReadyMobileFrame ? 'opacity-100' : 'opacity-0'
                           }`}
                         />
@@ -3845,6 +3887,7 @@ function MainView() {
                       return;
                     }
                     setIsPlaying(true);
+                    setHasPlaybackBlocked(false);
                     setIsBuffering(false);
                     if (el.readyState >= 2) {
                       if (typeof el.requestVideoFrameCallback === 'function') {
@@ -3859,6 +3902,25 @@ function MainView() {
                       }
                     }
                     startInactivityTimer();
+                  }}
+                  onCanPlay={(e) => {
+                    const el = e.currentTarget as HTMLVideoElement & {
+                      requestVideoFrameCallback?: (cb: () => void) => number;
+                    };
+                    if (selectedProjectRef.current?.id !== el.dataset.projectId) return;
+                    if (!el.paused && el.readyState >= 2) {
+                      setIsBuffering(false);
+                      if (typeof el.requestVideoFrameCallback === 'function') {
+                        const activeId = el.dataset.projectId;
+                        el.requestVideoFrameCallback(() => {
+                          if (selectedProjectRef.current?.id === activeId) {
+                            setHasPlayerFirstFrame(true);
+                          }
+                        });
+                      } else {
+                        setHasPlayerFirstFrame(true);
+                      }
+                    }
                   }}
                   onWaiting={(e) => {
                     if (selectedProjectRef.current?.id !== e.currentTarget.dataset.projectId) return;
