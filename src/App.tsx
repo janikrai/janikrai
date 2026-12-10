@@ -30,16 +30,10 @@ const MAX_CACHED_VIDEOS = 16;
 
 const isImageTeaser = (url: string) => /\.(gif|webp|png|jpe?g)(\?.*)?$/i.test(url);
 
-const CONTINUOUS_PREVIEW_PROJECT_ID = 'unbound';
 const isContinuousSameSourceProject = (project: Project | null | undefined) =>
-  Boolean(
-    project &&
-      project.id === CONTINUOUS_PREVIEW_PROJECT_ID &&
-      project.videoUrl &&
-      project.teaserUrl === project.videoUrl
-  );
+  Boolean(project && project.videoUrl && project.teaserUrl === project.videoUrl);
 
-type SalomonVideoOwner =
+type SharedVideoOwner =
   | 'parked'
   | 'preview-desktop'
   | 'preview-mobile'
@@ -95,7 +89,7 @@ function PooledPreviewMedia({
   getSharedVideo,
   isPlayerOwningShared = false,
   isTeaserReleased = false,
-  salomonOwnerRef,
+  sharedOwnersRef,
   latestPreviewIdRef,
   teaserPositionsRef,
   onFirstFrame,
@@ -109,10 +103,10 @@ function PooledPreviewMedia({
   zIndex: number;
   shouldPlay: boolean;
   isContinuousShared?: boolean;
-  getSharedVideo?: () => HTMLVideoElement | null;
+  getSharedVideo?: (projectId: string) => HTMLVideoElement | null;
   isPlayerOwningShared?: boolean;
   isTeaserReleased?: boolean;
-  salomonOwnerRef?: React.MutableRefObject<SalomonVideoOwner>;
+  sharedOwnersRef?: React.MutableRefObject<Record<string, SharedVideoOwner>>;
   latestPreviewIdRef: React.MutableRefObject<string>;
   teaserPositionsRef: React.MutableRefObject<Record<string, number>>;
   onFirstFrame: (projectId: string) => void;
@@ -169,10 +163,10 @@ function PooledPreviewMedia({
 
   useLayoutEffect(() => {
     if (!isContinuousShared) return;
-    const v = getSharedVideo?.();
+    const v = getSharedVideo?.(project.id);
     if (!v) return;
 
-    if (isPlayerOwningShared || salomonOwnerRef?.current === 'player') {
+    if (isPlayerOwningShared || sharedOwnersRef?.current[project.id] === 'player') {
       const canvas = sharedMirrorCanvasRef.current;
       if (canvas && !isTeaserReleased && isVisible && v.readyState >= 2) {
         paintVideoFrameToCanvas(v, canvas, 'cover');
@@ -197,8 +191,8 @@ function PooledPreviewMedia({
     v.style.zIndex = '';
     v.muted = true;
     v.loop = true;
-    if (salomonOwnerRef) {
-      salomonOwnerRef.current = 'preview-desktop';
+    if (sharedOwnersRef) {
+      sharedOwnersRef.current[project.id] = 'preview-desktop';
     }
     registerVideoRef(project.id, v);
     if (v.readyState >= 2) {
@@ -222,7 +216,7 @@ function PooledPreviewMedia({
     isCurrent,
     shouldPlay,
     getSharedVideo,
-    salomonOwnerRef,
+    sharedOwnersRef,
     registerVideoRef,
     project.id,
     latestPreviewIdRef,
@@ -234,17 +228,17 @@ function PooledPreviewMedia({
     if (!isContinuousShared) return;
     return () => {
       registerVideoRef(project.id, null);
-      if (salomonOwnerRef?.current === 'player') return;
-      const v = getSharedVideo?.();
-      if (v && salomonOwnerRef?.current === 'preview-desktop') {
+      if (sharedOwnersRef?.current[project.id] === 'player') return;
+      const v = getSharedVideo?.(project.id);
+      if (v && sharedOwnersRef?.current[project.id] === 'preview-desktop') {
         if (v.readyState >= 1 && v.currentTime > 0 && !Number.isNaN(v.currentTime)) {
           teaserPositionsRef.current[project.id] = v.currentTime;
         }
         v.pause();
-        salomonOwnerRef.current = 'parked';
+        sharedOwnersRef.current[project.id] = 'parked';
       }
     };
-  }, [isContinuousShared, getSharedVideo, registerVideoRef, project.id, salomonOwnerRef, teaserPositionsRef]);
+  }, [isContinuousShared, getSharedVideo, registerVideoRef, project.id, sharedOwnersRef, teaserPositionsRef]);
 
   useEffect(() => {
     if (isContinuousShared || isGifOrImage || !teaserUrl) return;
@@ -572,7 +566,7 @@ function ArchiveTile({
   isPlayerOwningShared = false,
   isTeaserReleased = false,
   sharedVideoReady = false,
-  salomonOwnerRef,
+  sharedOwnersRef,
   onBeforeOpen,
 }: {
   key?: React.Key;
@@ -582,11 +576,11 @@ function ArchiveTile({
   isDesktop: boolean;
   teaserPositionsRef: React.MutableRefObject<Record<string, number>>;
   isContinuousShared?: boolean;
-  getSharedVideo?: () => HTMLVideoElement | null;
+  getSharedVideo?: (projectId: string) => HTMLVideoElement | null;
   isPlayerOwningShared?: boolean;
   isTeaserReleased?: boolean;
   sharedVideoReady?: boolean;
-  salomonOwnerRef?: React.MutableRefObject<SalomonVideoOwner>;
+  sharedOwnersRef?: React.MutableRefObject<Record<string, SharedVideoOwner>>;
   onBeforeOpen?: (project: Project) => void;
 }) {
   const [isVideoReady, setIsVideoReady] = useState(false);
@@ -623,10 +617,10 @@ function ArchiveTile({
 
   useLayoutEffect(() => {
     if (!isContinuousShared || isDesktop) return;
-    const v = getSharedVideo?.();
+    const v = getSharedVideo?.(project.id);
     if (!v) return;
 
-    if (isPlayerOwningShared || salomonOwnerRef?.current === 'player') {
+    if (isPlayerOwningShared || sharedOwnersRef?.current[project.id] === 'player') {
       const canvas = sharedMirrorCanvasRef.current;
       if (canvas && !isTeaserReleased && isInView && v.readyState >= 2) {
         paintVideoFrameToCanvas(v, canvas, 'cover');
@@ -652,8 +646,8 @@ function ArchiveTile({
       v.style.zIndex = '';
       v.muted = true;
       v.loop = true;
-      if (salomonOwnerRef) {
-        salomonOwnerRef.current = 'preview-archive-tile';
+      if (sharedOwnersRef) {
+        sharedOwnersRef.current[project.id] = 'preview-archive-tile';
       }
       if (v.readyState >= 2) {
         setIsVideoReady(true);
@@ -661,7 +655,7 @@ function ArchiveTile({
       if (wasPaused && v.paused) {
         v.play().catch(() => {});
       }
-    } else if (salomonOwnerRef?.current === 'preview-archive-tile') {
+    } else if (sharedOwnersRef?.current[project.id] === 'preview-archive-tile') {
       if (v.readyState >= 1 && v.currentTime > 0 && !Number.isNaN(v.currentTime)) {
         teaserPositionsRef.current[project.id] = v.currentTime;
       }
@@ -676,7 +670,7 @@ function ArchiveTile({
     isPlayerOwningShared,
     isTeaserReleased,
     getSharedVideo,
-    salomonOwnerRef,
+    sharedOwnersRef,
     project.id,
     teaserPositionsRef,
   ]);
@@ -919,7 +913,7 @@ function MainView() {
   const [mobileIndex, setMobileIndex] = useState(0);
   const [hasSwipedOnce, setHasSwipedOnce] = useState(false);
   const [mobilePlayingMap, setMobilePlayingMap] = useState<Record<string, boolean>>({});
-  const [isArchiveSalomonReady, setIsArchiveSalomonReady] = useState(false);
+  const [isArchiveSharedReadyMap, setIsArchiveSharedReadyMap] = useState<Record<string, boolean>>({});
   const [hasVideoError, setHasVideoError] = useState(false);
   const [hasPlaybackBlocked, setHasPlaybackBlocked] = useState(false);
   const [hasPlayerFirstFrame, setHasPlayerFirstFrame] = useState(false);
@@ -1078,28 +1072,31 @@ function MainView() {
   const hasPlayerFirstFrameRef = useRef(hasPlayerFirstFrame);
   hasPlayerFirstFrameRef.current = hasPlayerFirstFrame;
 
-  const salomonVideoRef = useRef<HTMLVideoElement | null>(null);
-  const salomonOwnerRef = useRef<SalomonVideoOwner>('parked');
+  const sharedVideosRef = useRef<Record<string, HTMLVideoElement>>({});
+  const sharedOwnersRef = useRef<Record<string, SharedVideoOwner>>({});
   const previewHandoffIdRef = useRef<string | null>(null);
   const prevSelectedProjectIdRef = useRef<string | null>(null);
-  const playerSalomonHostRef = useRef<HTMLDivElement | null>(null);
-  const playerSalomonExitCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const mobileSalomonHostRef = useRef<HTMLDivElement | null>(null);
-  const mobileSalomonMirrorCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const salomonPendingResetSeekRef = useRef<boolean>(false);
-  const salomonPreviewPendingSeekRef = useRef<number | null>(null);
-  const salomonPreviewSeekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const salomonRevealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const salomonParkingHostRef = useRef<HTMLDivElement | null>(null);
-  const salomonAutoplayWantedRef = useRef<boolean>(false);
-  const salomonTapMutedFallbackRef = useRef<boolean>(false);
+  const playerSharedHostRef = useRef<HTMLDivElement | null>(null);
+  const playerSharedExitCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const mobileSharedHostRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const mobileSharedMirrorCanvasRefs = useRef<Record<string, HTMLCanvasElement | null>>({});
+  const sharedPendingResetSeekRef = useRef<Record<string, boolean>>({});
+  const sharedPreviewPendingSeekRef = useRef<Record<string, number | null>>({});
+  const sharedPreviewSeekTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const sharedRevealTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const sharedParkingHostRef = useRef<HTMLDivElement | null>(null);
+  const sharedAutoplayWantedRef = useRef<Record<string, boolean>>({});
+  const sharedTapMutedFallbackRef = useRef<Record<string, boolean>>({});
 
   // Stop film audio and reset viewer mute choice when closing back to portfolio
   useEffect(() => {
     if (!selectedProject) {
       viewerMutedPrefRef.current = null;
       playbackSessionRef.current += 1;
-      if (videoRef.current && videoRef.current !== salomonVideoRef.current) {
+      const isSharedVideo =
+        videoRef.current !== null &&
+        Object.values(sharedVideosRef.current).includes(videoRef.current);
+      if (videoRef.current && !isSharedVideo) {
         videoRef.current.pause();
         videoRef.current.muted = true;
       }
@@ -1398,9 +1395,10 @@ function MainView() {
     }
     const target = activeTeaserRef.current;
     latestPreviewIdRef.current = target.id;
-    const sharedAlreadyReady =
-      target.id === CONTINUOUS_PREVIEW_PROJECT_ID &&
-      Boolean(salomonVideoRef.current && salomonVideoRef.current.readyState >= 2);
+    const sharedV = isContinuousSameSourceProject(target)
+      ? sharedVideosRef.current[target.id]
+      : null;
+    const sharedAlreadyReady = Boolean(sharedV && sharedV.readyState >= 2);
     setVideoPool((prev) => {
       if (prev.some((item) => item.project.id === target.id)) return prev;
       const retained = prev.filter((item) => item.hasFirstFrame);
@@ -1451,7 +1449,7 @@ function MainView() {
     if (isDesktop) return;
 
     filteredProjects.forEach((project, i) => {
-      if (project.id === CONTINUOUS_PREVIEW_PROJECT_ID) return;
+      if (isContinuousSameSourceProject(project)) return;
       const videoEl = document.getElementById(`mobile-video-${project.id}`) as HTMLVideoElement | null;
       if (videoEl) {
         const isCurrentActive = i === mobileIndex;
@@ -1496,30 +1494,30 @@ function MainView() {
     setHasSwipedOnce(false);
   }, [activeCategory]);
 
-  const salomonHandlersRef = useRef<{
-    onPlay: () => void;
-    onPlaying: () => void;
-    onWaiting: () => void;
-    onLoadStart: () => void;
-    onSeeking: () => void;
-    onSeeked: () => void;
-    onPause: () => void;
-    onEnded: () => void;
-    onTimeUpdate: () => void;
-    onLoadedMetadata: () => void;
-    onLoadedData: () => void;
-    onCanPlay: () => void;
-    onError: () => void;
-    onFsEnter: () => void;
-    onFsExit: () => void;
+  const sharedHandlersRef = useRef<{
+    onPlay: (projectId: string) => void;
+    onPlaying: (projectId: string) => void;
+    onWaiting: (projectId: string) => void;
+    onLoadStart: (projectId: string) => void;
+    onSeeking: (projectId: string) => void;
+    onSeeked: (projectId: string) => void;
+    onPause: (projectId: string) => void;
+    onEnded: (projectId: string) => void;
+    onTimeUpdate: (projectId: string) => void;
+    onLoadedMetadata: (projectId: string) => void;
+    onLoadedData: (projectId: string) => void;
+    onCanPlay: (projectId: string) => void;
+    onError: (projectId: string) => void;
+    onFsEnter: (projectId: string) => void;
+    onFsExit: (projectId: string) => void;
   } | null>(null);
 
-  const getSalomonVideo = useCallback((): HTMLVideoElement | null => {
+  const getSharedVideo = useCallback((projectId: string): HTMLVideoElement | null => {
     if (typeof document === 'undefined') return null;
-    if (salomonVideoRef.current) return salomonVideoRef.current;
+    if (sharedVideosRef.current[projectId]) return sharedVideosRef.current[projectId];
 
-    const proj = PROJECTS.find((p) => p.id === CONTINUOUS_PREVIEW_PROJECT_ID);
-    if (!proj) return null;
+    const proj = PROJECTS.find((p) => p.id === projectId);
+    if (!proj || !isContinuousSameSourceProject(proj)) return null;
 
     const v = document.createElement('video');
     v.muted = true;
@@ -1533,39 +1531,40 @@ function MainView() {
     v.setAttribute('webkit-playsinline', '');
     v.src = proj.videoUrl;
 
-    v.addEventListener('play', () => salomonHandlersRef.current?.onPlay());
-    v.addEventListener('playing', () => salomonHandlersRef.current?.onPlaying());
-    v.addEventListener('waiting', () => salomonHandlersRef.current?.onWaiting());
-    v.addEventListener('loadstart', () => salomonHandlersRef.current?.onLoadStart());
-    v.addEventListener('seeking', () => salomonHandlersRef.current?.onSeeking());
-    v.addEventListener('seeked', () => salomonHandlersRef.current?.onSeeked());
-    v.addEventListener('pause', () => salomonHandlersRef.current?.onPause());
-    v.addEventListener('ended', () => salomonHandlersRef.current?.onEnded());
-    v.addEventListener('timeupdate', () => salomonHandlersRef.current?.onTimeUpdate());
-    v.addEventListener('loadedmetadata', () => salomonHandlersRef.current?.onLoadedMetadata());
-    v.addEventListener('loadeddata', () => salomonHandlersRef.current?.onLoadedData());
-    v.addEventListener('canplay', () => salomonHandlersRef.current?.onCanPlay());
-    v.addEventListener('error', () => salomonHandlersRef.current?.onError());
-    v.addEventListener('webkitbeginfullscreen', () => salomonHandlersRef.current?.onFsEnter());
-    v.addEventListener('webkitendfullscreen', () => salomonHandlersRef.current?.onFsExit());
+    v.addEventListener('play', () => sharedHandlersRef.current?.onPlay(projectId));
+    v.addEventListener('playing', () => sharedHandlersRef.current?.onPlaying(projectId));
+    v.addEventListener('waiting', () => sharedHandlersRef.current?.onWaiting(projectId));
+    v.addEventListener('loadstart', () => sharedHandlersRef.current?.onLoadStart(projectId));
+    v.addEventListener('seeking', () => sharedHandlersRef.current?.onSeeking(projectId));
+    v.addEventListener('seeked', () => sharedHandlersRef.current?.onSeeked(projectId));
+    v.addEventListener('pause', () => sharedHandlersRef.current?.onPause(projectId));
+    v.addEventListener('ended', () => sharedHandlersRef.current?.onEnded(projectId));
+    v.addEventListener('timeupdate', () => sharedHandlersRef.current?.onTimeUpdate(projectId));
+    v.addEventListener('loadedmetadata', () => sharedHandlersRef.current?.onLoadedMetadata(projectId));
+    v.addEventListener('loadeddata', () => sharedHandlersRef.current?.onLoadedData(projectId));
+    v.addEventListener('canplay', () => sharedHandlersRef.current?.onCanPlay(projectId));
+    v.addEventListener('error', () => sharedHandlersRef.current?.onError(projectId));
+    v.addEventListener('webkitbeginfullscreen', () => sharedHandlersRef.current?.onFsEnter(projectId));
+    v.addEventListener('webkitendfullscreen', () => sharedHandlersRef.current?.onFsExit(projectId));
 
-    salomonVideoRef.current = v;
+    sharedVideosRef.current[projectId] = v;
+    sharedOwnersRef.current[projectId] = 'parked';
     return v;
   }, []);
 
-  // Start or unlock Salomon playback synchronously inside click/tap so iOS Safari allows playback immediately
-  const primeSalomonPlaybackOnTap = useCallback(
-    (fromPreview: boolean) => {
-      previewHandoffIdRef.current = fromPreview ? CONTINUOUS_PREVIEW_PROJECT_ID : null;
-      salomonAutoplayWantedRef.current = true;
-      salomonTapMutedFallbackRef.current = false;
+  // Start or unlock continuous project playback synchronously inside click/tap so iOS Safari allows playback immediately
+  const primeSharedPlaybackOnTap = useCallback(
+    (projectId: string, fromPreview: boolean) => {
+      previewHandoffIdRef.current = fromPreview ? projectId : null;
+      sharedAutoplayWantedRef.current[projectId] = true;
+      sharedTapMutedFallbackRef.current[projectId] = false;
 
-      const v = getSalomonVideo();
+      const v = getSharedVideo(projectId);
       if (!v) return;
 
-      if (!v.isConnected && salomonParkingHostRef.current) {
-        attachElementToHost(salomonParkingHostRef.current, v);
-        salomonOwnerRef.current = 'parked';
+      if (!v.isConnected && sharedParkingHostRef.current) {
+        attachElementToHost(sharedParkingHostRef.current, v);
+        sharedOwnersRef.current[projectId] = 'parked';
       }
 
       const preferMuted = viewerMutedPrefRef.current === true;
@@ -1578,14 +1577,14 @@ function MainView() {
 
       if (!fromPreview) {
         if (v.readyState >= 1 && Math.abs(v.currentTime) > 0.1) {
-          salomonPendingResetSeekRef.current = true;
+          sharedPendingResetSeekRef.current[projectId] = true;
           try {
             v.currentTime = 0;
           } catch {
-            salomonPendingResetSeekRef.current = false;
+            sharedPendingResetSeekRef.current[projectId] = false;
           }
         } else {
-          salomonPendingResetSeekRef.current = false;
+          sharedPendingResetSeekRef.current[projectId] = false;
         }
       }
 
@@ -1595,111 +1594,122 @@ function MainView() {
           if (err && err.name === 'AbortError') return;
           if (!v.muted) {
             v.muted = true;
-            salomonTapMutedFallbackRef.current = true;
+            sharedTapMutedFallbackRef.current[projectId] = true;
             setIsMuted(true);
             const retry = v.play();
             if (retry !== undefined) {
               retry.catch(() => {
-                if (selectedProjectRef.current?.id === CONTINUOUS_PREVIEW_PROJECT_ID) {
+                if (selectedProjectRef.current?.id === projectId) {
                   setHasPlaybackBlocked(true);
                 }
               });
             }
-          } else if (selectedProjectRef.current?.id === CONTINUOUS_PREVIEW_PROJECT_ID) {
+          } else if (selectedProjectRef.current?.id === projectId) {
             setHasPlaybackBlocked(true);
           }
         });
       }
     },
-    [getSalomonVideo]
+    [getSharedVideo]
   );
 
   useEffect(() => {
     return () => {
-      if (salomonPreviewSeekTimerRef.current) {
-        clearTimeout(salomonPreviewSeekTimerRef.current);
-        salomonPreviewSeekTimerRef.current = null;
-      }
-      if (salomonRevealTimerRef.current) {
-        clearTimeout(salomonRevealTimerRef.current);
-        salomonRevealTimerRef.current = null;
-      }
-      const v = salomonVideoRef.current;
-      if (v) {
+      (Object.values(sharedPreviewSeekTimersRef.current) as Array<ReturnType<typeof setTimeout>>).forEach(
+        (timer) => clearTimeout(timer)
+      );
+      sharedPreviewSeekTimersRef.current = {};
+      (Object.values(sharedRevealTimersRef.current) as Array<ReturnType<typeof setTimeout>>).forEach(
+        (timer) => clearTimeout(timer)
+      );
+      sharedRevealTimersRef.current = {};
+      (Object.values(sharedVideosRef.current) as HTMLVideoElement[]).forEach((v) => {
         v.pause();
         v.removeAttribute('src');
         v.load();
-        salomonVideoRef.current = null;
-      }
+      });
+      sharedVideosRef.current = {};
+      sharedOwnersRef.current = {};
     };
   }, []);
 
-  // Mobile shared Salomon video attachment & mirror during opening wipe
+  // Mobile shared video attachment & mirror during opening wipe for all continuous same-source projects
   useLayoutEffect(() => {
     if (isDesktop) return;
-    const unboundIdx = filteredProjects.findIndex((p) => p.id === CONTINUOUS_PREVIEW_PROJECT_ID);
-    const isUnboundActiveCard = unboundIdx >= 0 && mobileIndex === unboundIdx;
+    const activeMobileProj = filteredProjects[mobileIndex] ?? null;
+    const cleanups: Array<() => void> = [];
 
-    if (selectedProject?.id === CONTINUOUS_PREVIEW_PROJECT_ID || salomonOwnerRef.current === 'player') {
-      const v = salomonVideoRef.current;
-      const canvas = mobileSalomonMirrorCanvasRef.current;
-      if (v && canvas && !isTeaserReleased && isUnboundActiveCard && v.readyState >= 2) {
-        paintVideoFrameToCanvas(v, canvas, 'cover');
-        let rafId = 0;
-        const tick = () => {
-          if (!canvas.isConnected) return;
+    filteredProjects.forEach((project, idx) => {
+      if (!isContinuousSameSourceProject(project)) return;
+      const pid = project.id;
+      const isCardActive = idx === mobileIndex;
+
+      if (selectedProject?.id === pid || sharedOwnersRef.current[pid] === 'player') {
+        const v = sharedVideosRef.current[pid];
+        const canvas = mobileSharedMirrorCanvasRefs.current[pid];
+        if (v && canvas && !isTeaserReleased && isCardActive && v.readyState >= 2) {
           paintVideoFrameToCanvas(v, canvas, 'cover');
+          let rafId = 0;
+          const tick = () => {
+            if (!canvas.isConnected) return;
+            paintVideoFrameToCanvas(v, canvas, 'cover');
+            rafId = requestAnimationFrame(tick);
+          };
           rafId = requestAnimationFrame(tick);
-        };
-        rafId = requestAnimationFrame(tick);
-        return () => cancelAnimationFrame(rafId);
+          cleanups.push(() => cancelAnimationFrame(rafId));
+        }
+        return;
       }
-      return;
-    }
 
-    if (activeCategory !== 'Selected' && !isAboutOpen) return;
-    if (!activatedMobileIds.has(CONTINUOUS_PREVIEW_PROJECT_ID)) return;
+      if (activeCategory !== 'Selected' && !isAboutOpen) return;
+      if (!activatedMobileIds.has(pid)) return;
 
-    const host = mobileSalomonHostRef.current;
-    const v = getSalomonVideo();
-    if (!host || !v) return;
+      const host = mobileSharedHostRefs.current[pid];
+      const v = getSharedVideo(pid);
+      if (!host || !v) return;
 
-    const shouldPlay =
-      isUnboundActiveCard &&
-      !isTeaserReleased &&
-      !isTabHidden &&
-      (activeCategory === 'Selected' || isAboutOpen);
+      const shouldPlay =
+        isCardActive &&
+        !isTeaserReleased &&
+        !isTabHidden &&
+        (activeCategory === 'Selected' || isAboutOpen);
 
-    if (shouldPlay) {
-      attachElementToHost(host, v);
-      v.className = 'w-full h-full object-cover object-center pointer-events-none select-none';
-      v.style.opacity = '';
-      v.style.zIndex = '';
-      v.muted = true;
-      v.loop = true;
-      v.playsInline = true;
-      salomonOwnerRef.current = 'preview-mobile';
-      if (v.readyState >= 2) {
-        setMobilePlayingMap((prev) =>
-          prev[CONTINUOUS_PREVIEW_PROJECT_ID] ? prev : { ...prev, [CONTINUOUS_PREVIEW_PROJECT_ID]: true }
-        );
-      }
-      if (v.paused) {
-        v.play().catch(() => {});
-      }
-    } else if (salomonOwnerRef.current === 'preview-mobile') {
-      if (
-        salomonPreviewPendingSeekRef.current === null &&
-        v.readyState >= 1 &&
-        v.currentTime > 0 &&
-        !Number.isNaN(v.currentTime)
+      if (shouldPlay) {
+        attachElementToHost(host, v);
+        v.className = 'w-full h-full object-cover object-center pointer-events-none select-none';
+        v.style.opacity = '';
+        v.style.zIndex = '';
+        v.muted = true;
+        v.loop = true;
+        v.playsInline = true;
+        sharedOwnersRef.current[pid] = 'preview-mobile';
+        if (v.readyState >= 2) {
+          setMobilePlayingMap((prev) => (prev[pid] ? prev : { ...prev, [pid]: true }));
+        }
+        if (v.paused) {
+          v.play().catch(() => {});
+        }
+      } else if (
+        sharedOwnersRef.current[pid] === 'preview-mobile' &&
+        (!activeMobileProj || activeMobileProj.id !== pid || !shouldPlay)
       ) {
-        teaserPositionsRef.current[CONTINUOUS_PREVIEW_PROJECT_ID] = v.currentTime;
+        if (
+          sharedPreviewPendingSeekRef.current[pid] == null &&
+          v.readyState >= 1 &&
+          v.currentTime > 0 &&
+          !Number.isNaN(v.currentTime)
+        ) {
+          teaserPositionsRef.current[pid] = v.currentTime;
+        }
+        v.pause();
+        setMobilePlayingMap((prev) => (prev[pid] ? { ...prev, [pid]: false } : prev));
       }
-      v.pause();
-      setMobilePlayingMap((prev) =>
-        prev[CONTINUOUS_PREVIEW_PROJECT_ID] ? { ...prev, [CONTINUOUS_PREVIEW_PROJECT_ID]: false } : prev
-      );
+    });
+
+    if (cleanups.length > 0) {
+      return () => {
+        cleanups.forEach((fn) => fn());
+      };
     }
   }, [
     isDesktop,
@@ -1711,37 +1721,33 @@ function MainView() {
     activeCategory,
     isAboutOpen,
     activatedMobileIds,
-    getSalomonVideo,
+    getSharedVideo,
   ]);
 
-  // Continuous playback handoff exclusively for Salomon (Unbound) on open & close
+  // Continuous playback handoff for continuous same-source projects (Unbound & Nurses See It All) on open & close
   useLayoutEffect(() => {
     const currentId = selectedProject?.id ?? null;
     const prevId = prevSelectedProjectIdRef.current;
 
-    if (currentId !== CONTINUOUS_PREVIEW_PROJECT_ID) {
+    if (!selectedProject || !isContinuousSameSourceProject(selectedProject)) {
       prevSelectedProjectIdRef.current = currentId;
       return;
     }
 
-    const host = playerSalomonHostRef.current;
-    const v = getSalomonVideo();
+    const host = playerSharedHostRef.current;
+    const v = getSharedVideo(currentId);
     if (!host || !v) {
       prevSelectedProjectIdRef.current = currentId;
       return;
     }
 
-    const activeMobileId = !isDesktopRef.current
-      ? filteredProjectsRef.current[mobileIndexRef.current]?.id
-      : null;
+    const ownerBeforeOpen = sharedOwnersRef.current[currentId] ?? 'parked';
     const isComingFromActivePreview =
       prevId === null &&
+      isDesktopRef.current &&
       v.isConnected &&
-      salomonOwnerRef.current !== 'parked' &&
-      (previewHandoffIdRef.current === CONTINUOUS_PREVIEW_PROJECT_ID ||
-        (isDesktopRef.current
-          ? activeTeaserRef.current.id === CONTINUOUS_PREVIEW_PROJECT_ID
-          : activeMobileId === CONTINUOUS_PREVIEW_PROJECT_ID));
+      ownerBeforeOpen === 'preview-desktop' &&
+      (previewHandoffIdRef.current === currentId || activeTeaserRef.current.id === currentId);
     previewHandoffIdRef.current = null;
     prevSelectedProjectIdRef.current = currentId;
 
@@ -1749,10 +1755,10 @@ function MainView() {
     const wasAlreadyReady = isComingFromActivePreview && v.readyState >= 2;
     const wasPlaying = !v.paused;
 
-    salomonPreviewPendingSeekRef.current = null;
-    if (salomonPreviewSeekTimerRef.current) {
-      clearTimeout(salomonPreviewSeekTimerRef.current);
-      salomonPreviewSeekTimerRef.current = null;
+    sharedPreviewPendingSeekRef.current[currentId] = null;
+    if (sharedPreviewSeekTimersRef.current[currentId]) {
+      clearTimeout(sharedPreviewSeekTimersRef.current[currentId]);
+      delete sharedPreviewSeekTimersRef.current[currentId];
     }
 
     attachElementToHost(host, v);
@@ -1774,12 +1780,12 @@ function MainView() {
     v.style.zIndex = '';
     v.loop = true;
     v.playsInline = true;
-    salomonOwnerRef.current = 'player';
+    sharedOwnersRef.current[currentId] = 'player';
     videoRef.current = v;
-    salomonAutoplayWantedRef.current = true;
+    sharedAutoplayWantedRef.current[currentId] = true;
 
-    if (playerSalomonExitCanvasRef.current) {
-      playerSalomonExitCanvasRef.current.style.opacity = '0';
+    if (playerSharedExitCanvasRef.current) {
+      playerSharedExitCanvasRef.current.style.opacity = '0';
     }
 
     setHasVideoError(false);
@@ -1794,10 +1800,10 @@ function MainView() {
     const isStale = () =>
       cancelled ||
       playbackSessionRef.current !== sessionId ||
-      selectedProjectRef.current?.id !== CONTINUOUS_PREVIEW_PROJECT_ID;
+      selectedProjectRef.current?.id !== currentId;
 
-    const preferMuted = viewerMutedPrefRef.current === true || salomonTapMutedFallbackRef.current;
-    salomonTapMutedFallbackRef.current = false;
+    const preferMuted = viewerMutedPrefRef.current === true || Boolean(sharedTapMutedFallbackRef.current[currentId]);
+    sharedTapMutedFallbackRef.current[currentId] = false;
     v.volume = savedVolumeRef.current > 0 ? savedVolumeRef.current : 1;
     v.muted = preferMuted;
     setIsMuted(preferMuted);
@@ -1811,7 +1817,7 @@ function MainView() {
     };
 
     if (isComingFromActivePreview) {
-      salomonPendingResetSeekRef.current = false;
+      sharedPendingResetSeekRef.current[currentId] = false;
       const dur = Number.isFinite(v.duration) ? v.duration : 0;
       const cur = Number.isFinite(v.currentTime) ? v.currentTime : 0;
       setDuration(dur);
@@ -1824,14 +1830,14 @@ function MainView() {
       const needsResetSeek = v.readyState >= 1 && Math.abs(v.currentTime) > 0.1;
       if (needsResetSeek) {
         v.pause();
-        salomonPendingResetSeekRef.current = true;
+        sharedPendingResetSeekRef.current[currentId] = true;
         try {
           v.currentTime = 0;
         } catch {
-          salomonPendingResetSeekRef.current = false;
+          sharedPendingResetSeekRef.current[currentId] = false;
         }
       } else {
-        salomonPendingResetSeekRef.current = false;
+        sharedPendingResetSeekRef.current[currentId] = false;
       }
       setDuration(Number.isFinite(v.duration) ? v.duration : 0);
       setCurrentTime(0);
@@ -1848,7 +1854,7 @@ function MainView() {
             clearTimeout(rvfcFallbackTimer);
             rvfcFallbackTimer = null;
           }
-          if (!salomonPendingResetSeekRef.current) {
+          if (!sharedPendingResetSeekRef.current[currentId]) {
             markFrameReady();
           }
         });
@@ -1865,7 +1871,7 @@ function MainView() {
           }
           setIsPlaying(true);
           setHasPlaybackBlocked(false);
-          if (v.readyState >= 2 && !salomonPendingResetSeekRef.current) {
+          if (v.readyState >= 2 && !sharedPendingResetSeekRef.current[currentId]) {
             setIsBuffering(false);
             if (isComingFromActivePreview && wasAlreadyReady) {
               markFrameReady();
@@ -1897,7 +1903,7 @@ function MainView() {
                 }
                 setIsPlaying(true);
                 setHasPlaybackBlocked(false);
-                if (v.readyState >= 2 && !salomonPendingResetSeekRef.current) {
+                if (v.readyState >= 2 && !sharedPendingResetSeekRef.current[currentId]) {
                   setIsBuffering(false);
                   if (isComingFromActivePreview && wasAlreadyReady) {
                     markFrameReady();
@@ -1920,19 +1926,19 @@ function MainView() {
 
     return () => {
       cancelled = true;
-      salomonAutoplayWantedRef.current = false;
-      salomonTapMutedFallbackRef.current = false;
+      sharedAutoplayWantedRef.current[currentId] = false;
+      sharedTapMutedFallbackRef.current[currentId] = false;
       if (rvfcFallbackTimer) {
         clearTimeout(rvfcFallbackTimer);
         rvfcFallbackTimer = null;
       }
-      salomonPendingResetSeekRef.current = false;
+      sharedPendingResetSeekRef.current[currentId] = false;
       if (!selectedProjectRef.current) {
         playbackSessionRef.current += 1;
       }
 
       if (v.readyState >= 1 && v.currentTime > 0 && !Number.isNaN(v.currentTime)) {
-        teaserPositionsRef.current[CONTINUOUS_PREVIEW_PROJECT_ID] = v.currentTime;
+        teaserPositionsRef.current[currentId] = v.currentTime;
       }
       v.muted = true;
       if (videoRef.current === v) {
@@ -1942,7 +1948,7 @@ function MainView() {
       const nextProjectId = selectedProjectRef.current?.id ?? null;
       const isExitingToPortfolio = nextProjectId === null;
 
-      const exitCanvas = playerSalomonExitCanvasRef.current;
+      const exitCanvas = playerSharedExitCanvasRef.current;
       if (isExitingToPortfolio && exitCanvas && v.readyState >= 2 && v.videoWidth > 0) {
         const fit = isFullscreenRef.current ? 'contain' : 'cover';
         if (paintVideoFrameToCanvas(v, exitCanvas, fit)) {
@@ -1961,11 +1967,11 @@ function MainView() {
 
       const destWantsDesktopPreview =
         isDesktopRef.current &&
-        activeTeaserRef.current.id === CONTINUOUS_PREVIEW_PROJECT_ID;
+        activeTeaserRef.current.id === currentId;
       const destWantsMobileCarousel =
         !isDesktopRef.current &&
         activeCategoryRef.current === 'Selected' &&
-        filteredProjectsRef.current[mobileIndexRef.current]?.id === CONTINUOUS_PREVIEW_PROJECT_ID;
+        filteredProjectsRef.current[mobileIndexRef.current]?.id === currentId;
       const destWantsMobileArchive =
         !isDesktopRef.current && activeCategoryRef.current === 'Archive';
 
@@ -1974,24 +1980,31 @@ function MainView() {
         (!destWantsDesktopPreview && !destWantsMobileCarousel && !destWantsMobileArchive)
       ) {
         v.pause();
-        salomonOwnerRef.current = 'parked';
+        if (sharedParkingHostRef.current && nextProjectId !== currentId) {
+          attachElementToHost(sharedParkingHostRef.current, v);
+        }
+        sharedOwnersRef.current[currentId] = 'parked';
       } else {
-        salomonOwnerRef.current = destWantsDesktopPreview
+        sharedOwnersRef.current[currentId] = destWantsDesktopPreview
           ? 'preview-desktop'
           : destWantsMobileArchive
           ? 'preview-archive-tile'
           : 'preview-mobile';
       }
     };
-  }, [selectedProject?.id, getSalomonVideo]);
+  }, [selectedProject?.id, getSharedVideo]);
 
   useEffect(() => {
-    if (selectedProject?.id === CONTINUOUS_PREVIEW_PROJECT_ID && salomonVideoRef.current) {
-      salomonVideoRef.current.className = `w-full h-full ${
-        isFullscreen ? 'object-contain' : 'object-cover'
-      } object-center pointer-events-none select-none bg-black`;
+    const activeId = selectedProject?.id;
+    if (activeId && isContinuousSameSourceProject(selectedProject)) {
+      const sharedV = sharedVideosRef.current[activeId];
+      if (sharedV) {
+        sharedV.className = `w-full h-full ${
+          isFullscreen ? 'object-contain' : 'object-cover'
+        } object-center pointer-events-none select-none bg-black`;
+      }
     }
-  }, [selectedProject?.id, isFullscreen]);
+  }, [selectedProject, isFullscreen]);
 
   // Fullscreen change tracking across desktop and mobile (including iOS video events)
   useEffect(() => {
@@ -2033,7 +2046,7 @@ function MainView() {
 
   // When switching standard project in full-film player: respect viewer mute preference or autoplay with muted fallback, guarding against stale promises
   useEffect(() => {
-    if (selectedProject?.id === CONTINUOUS_PREVIEW_PROJECT_ID) {
+    if (isContinuousSameSourceProject(selectedProject)) {
       return;
     }
 
@@ -2206,8 +2219,8 @@ function MainView() {
     if (!video || !activeId) return;
     if (video.paused) {
       setHasPlaybackBlocked(false);
-      if (activeId === CONTINUOUS_PREVIEW_PROJECT_ID) {
-        salomonAutoplayWantedRef.current = true;
+      if (isContinuousSameSourceProject(selectedProjectRef.current)) {
+        sharedAutoplayWantedRef.current[activeId] = true;
       }
       const sessionId = playbackSessionRef.current;
       video.play()
@@ -2225,8 +2238,8 @@ function MainView() {
           setHasPlaybackBlocked(true);
         });
     } else {
-      if (activeId === CONTINUOUS_PREVIEW_PROJECT_ID) {
-        salomonAutoplayWantedRef.current = false;
+      if (isContinuousSameSourceProject(selectedProjectRef.current)) {
+        sharedAutoplayWantedRef.current[activeId] = false;
       }
       video.pause();
       setIsPlaying(false);
@@ -2425,26 +2438,26 @@ function MainView() {
     setIsStillsOpen(false);
   }, []);
 
-  const scheduleSalomonPreviewReveal = useCallback(
-    (v: HTMLVideoElement, owner: SalomonVideoOwner) => {
+  const scheduleSharedPreviewReveal = useCallback(
+    (projectId: string, v: HTMLVideoElement, owner: SharedVideoOwner) => {
       const applyReady = () => {
-        if (salomonRevealTimerRef.current) {
-          clearTimeout(salomonRevealTimerRef.current);
-          salomonRevealTimerRef.current = null;
+        if (sharedRevealTimersRef.current[projectId]) {
+          clearTimeout(sharedRevealTimersRef.current[projectId]);
+          delete sharedRevealTimersRef.current[projectId];
         }
-        if (salomonOwnerRef.current !== owner || salomonPreviewPendingSeekRef.current !== null) return;
+        if (sharedOwnersRef.current[projectId] !== owner || sharedPreviewPendingSeekRef.current[projectId] != null) return;
         if (owner === 'preview-desktop') {
-          if (latestPreviewIdRef.current === CONTINUOUS_PREVIEW_PROJECT_ID) {
-            handleFirstFrame(CONTINUOUS_PREVIEW_PROJECT_ID);
+          if (latestPreviewIdRef.current === projectId) {
+            handleFirstFrame(projectId);
           }
         } else if (owner === 'preview-mobile') {
           setMobilePlayingMap((prev) =>
-            prev[CONTINUOUS_PREVIEW_PROJECT_ID]
-              ? prev
-              : { ...prev, [CONTINUOUS_PREVIEW_PROJECT_ID]: true }
+            prev[projectId] ? prev : { ...prev, [projectId]: true }
           );
         } else if (owner === 'preview-archive-tile') {
-          setIsArchiveSalomonReady(true);
+          setIsArchiveSharedReadyMap((prev) =>
+            prev[projectId] ? prev : { ...prev, [projectId]: true }
+          );
         }
       };
 
@@ -2456,8 +2469,10 @@ function MainView() {
           applyReady();
         });
         // Safari throttles rVFC on opacity: 0 containers; reveal cleanly once a frame is decoded
-        if (salomonRevealTimerRef.current) clearTimeout(salomonRevealTimerRef.current);
-        salomonRevealTimerRef.current = setTimeout(() => {
+        if (sharedRevealTimersRef.current[projectId]) {
+          clearTimeout(sharedRevealTimersRef.current[projectId]);
+        }
+        sharedRevealTimersRef.current[projectId] = setTimeout(() => {
           if (v.readyState >= 2) {
             applyReady();
           }
@@ -2469,12 +2484,12 @@ function MainView() {
     [handleFirstFrame]
   );
 
-  salomonHandlersRef.current = {
-    onPlay: () => {
-      const v = salomonVideoRef.current;
+  sharedHandlersRef.current = {
+    onPlay: (projectId: string) => {
+      const v = sharedVideosRef.current[projectId];
       if (!v) return;
-      if (salomonOwnerRef.current === 'player') {
-        if (selectedProjectRef.current?.id !== CONTINUOUS_PREVIEW_PROJECT_ID) {
+      if (sharedOwnersRef.current[projectId] === 'player') {
+        if (selectedProjectRef.current?.id !== projectId) {
           v.pause();
           return;
         }
@@ -2482,27 +2497,27 @@ function MainView() {
         setHasPlaybackBlocked(false);
       }
     },
-    onPlaying: () => {
-      const v = salomonVideoRef.current;
+    onPlaying: (projectId: string) => {
+      const v = sharedVideosRef.current[projectId];
       if (!v) return;
-      const owner = salomonOwnerRef.current;
+      const owner = sharedOwnersRef.current[projectId] ?? 'parked';
       if (owner === 'player') {
-        if (selectedProjectRef.current?.id !== CONTINUOUS_PREVIEW_PROJECT_ID) {
+        if (selectedProjectRef.current?.id !== projectId) {
           v.pause();
           return;
         }
         setIsPlaying(true);
         setHasPlaybackBlocked(false);
         setIsBuffering(false);
-        if (!salomonPendingResetSeekRef.current && v.readyState >= 2) {
+        if (!sharedPendingResetSeekRef.current[projectId] && v.readyState >= 2) {
           const vWithRvfc = v as HTMLVideoElement & {
             requestVideoFrameCallback?: (cb: () => void) => number;
           };
           if (typeof vWithRvfc.requestVideoFrameCallback === 'function') {
             vWithRvfc.requestVideoFrameCallback(() => {
               if (
-                selectedProjectRef.current?.id === CONTINUOUS_PREVIEW_PROJECT_ID &&
-                !salomonPendingResetSeekRef.current
+                selectedProjectRef.current?.id === projectId &&
+                !sharedPendingResetSeekRef.current[projectId]
               ) {
                 setHasPlayerFirstFrame(true);
               }
@@ -2515,40 +2530,40 @@ function MainView() {
         return;
       }
 
-      if (salomonPreviewPendingSeekRef.current !== null) return;
-      if (owner === 'preview-desktop' && latestPreviewIdRef.current !== CONTINUOUS_PREVIEW_PROJECT_ID) {
+      if (sharedPreviewPendingSeekRef.current[projectId] != null) return;
+      if (owner === 'preview-desktop' && latestPreviewIdRef.current !== projectId) {
         v.pause();
         return;
       }
-      scheduleSalomonPreviewReveal(v, owner);
+      scheduleSharedPreviewReveal(projectId, v, owner);
     },
-    onWaiting: () => {
-      if (salomonOwnerRef.current !== 'player') return;
-      if (selectedProjectRef.current?.id !== CONTINUOUS_PREVIEW_PROJECT_ID) return;
+    onWaiting: (projectId: string) => {
+      if (sharedOwnersRef.current[projectId] !== 'player') return;
+      if (selectedProjectRef.current?.id !== projectId) return;
       setIsBuffering(true);
       clearInactivityTimer();
       setIsControlsVisible(true);
     },
-    onLoadStart: () => {
-      if (salomonOwnerRef.current !== 'player') return;
-      if (selectedProjectRef.current?.id !== CONTINUOUS_PREVIEW_PROJECT_ID) return;
+    onLoadStart: (projectId: string) => {
+      if (sharedOwnersRef.current[projectId] !== 'player') return;
+      if (selectedProjectRef.current?.id !== projectId) return;
       setIsBuffering(true);
       clearInactivityTimer();
       setIsControlsVisible(true);
     },
-    onSeeking: () => {
-      if (salomonOwnerRef.current !== 'player') return;
-      if (selectedProjectRef.current?.id !== CONTINUOUS_PREVIEW_PROJECT_ID) return;
+    onSeeking: (projectId: string) => {
+      if (sharedOwnersRef.current[projectId] !== 'player') return;
+      if (selectedProjectRef.current?.id !== projectId) return;
       clearInactivityTimer();
       setIsControlsVisible(true);
     },
-    onSeeked: () => {
-      const v = salomonVideoRef.current;
+    onSeeked: (projectId: string) => {
+      const v = sharedVideosRef.current[projectId];
       if (!v) return;
-      const owner = salomonOwnerRef.current;
+      const owner = sharedOwnersRef.current[projectId] ?? 'parked';
       if (owner === 'player') {
-        if (selectedProjectRef.current?.id !== CONTINUOUS_PREVIEW_PROJECT_ID) return;
-        salomonPendingResetSeekRef.current = false;
+        if (selectedProjectRef.current?.id !== projectId) return;
+        sharedPendingResetSeekRef.current[projectId] = false;
         if (!v.paused) {
           startInactivityTimer();
         }
@@ -2558,7 +2573,7 @@ function MainView() {
           };
           if (typeof vWithRvfc.requestVideoFrameCallback === 'function') {
             vWithRvfc.requestVideoFrameCallback(() => {
-              if (selectedProjectRef.current?.id === CONTINUOUS_PREVIEW_PROJECT_ID) {
+              if (selectedProjectRef.current?.id === projectId) {
                 setHasPlayerFirstFrame(true);
               }
             });
@@ -2569,13 +2584,13 @@ function MainView() {
         return;
       }
 
-      if (salomonPreviewSeekTimerRef.current) {
-        clearTimeout(salomonPreviewSeekTimerRef.current);
-        salomonPreviewSeekTimerRef.current = null;
+      if (sharedPreviewSeekTimersRef.current[projectId]) {
+        clearTimeout(sharedPreviewSeekTimersRef.current[projectId]);
+        delete sharedPreviewSeekTimersRef.current[projectId];
       }
-      salomonPreviewPendingSeekRef.current = null;
+      sharedPreviewPendingSeekRef.current[projectId] = null;
       if (owner === 'preview-desktop') {
-        if (latestPreviewIdRef.current !== CONTINUOUS_PREVIEW_PROJECT_ID) {
+        if (latestPreviewIdRef.current !== projectId) {
           v.pause();
           return;
         }
@@ -2585,7 +2600,7 @@ function MainView() {
       } else if (owner === 'preview-mobile') {
         const curMobile = filteredProjectsRef.current[mobileIndexRef.current];
         if (
-          curMobile?.id === CONTINUOUS_PREVIEW_PROJECT_ID &&
+          curMobile?.id === projectId &&
           !selectedProjectRef.current &&
           !isTabHiddenRef.current &&
           (activeCategoryRef.current === 'Selected' || isAboutOpenRef.current)
@@ -2598,40 +2613,40 @@ function MainView() {
         }
       }
       if (v.readyState >= 2) {
-        scheduleSalomonPreviewReveal(v, owner);
+        scheduleSharedPreviewReveal(projectId, v, owner);
       }
     },
-    onPause: () => {
-      const v = salomonVideoRef.current;
+    onPause: (projectId: string) => {
+      const v = sharedVideosRef.current[projectId];
       if (!v) return;
       if (
-        salomonPreviewPendingSeekRef.current === null &&
-        !salomonPendingResetSeekRef.current &&
+        sharedPreviewPendingSeekRef.current[projectId] == null &&
+        !sharedPendingResetSeekRef.current[projectId] &&
         v.readyState >= 1 &&
         v.currentTime > 0 &&
         !Number.isNaN(v.currentTime)
       ) {
-        teaserPositionsRef.current[CONTINUOUS_PREVIEW_PROJECT_ID] = v.currentTime;
+        teaserPositionsRef.current[projectId] = v.currentTime;
       }
-      if (salomonOwnerRef.current === 'player') {
-        if (selectedProjectRef.current?.id !== CONTINUOUS_PREVIEW_PROJECT_ID) return;
+      if (sharedOwnersRef.current[projectId] === 'player') {
+        if (selectedProjectRef.current?.id !== projectId) return;
         setIsPlaying(false);
         clearInactivityTimer();
         setIsControlsVisible(true);
       }
     },
-    onEnded: () => {
-      const v = salomonVideoRef.current;
+    onEnded: (projectId: string) => {
+      const v = sharedVideosRef.current[projectId];
       if (!v) return;
-      if (salomonOwnerRef.current === 'player') {
-        if (selectedProjectRef.current?.id !== CONTINUOUS_PREVIEW_PROJECT_ID) return;
+      if (sharedOwnersRef.current[projectId] === 'player') {
+        if (selectedProjectRef.current?.id !== projectId) return;
         const sessionId = playbackSessionRef.current;
         v.currentTime = 0;
         v.play()
           .then(() => {
             if (
               playbackSessionRef.current !== sessionId ||
-              selectedProjectRef.current?.id !== CONTINUOUS_PREVIEW_PROJECT_ID
+              selectedProjectRef.current?.id !== projectId
             ) {
               v.pause();
             }
@@ -2639,47 +2654,49 @@ function MainView() {
           .catch(() => {});
       }
     },
-    onTimeUpdate: () => {
-      const v = salomonVideoRef.current;
+    onTimeUpdate: (projectId: string) => {
+      const v = sharedVideosRef.current[projectId];
       if (!v) return;
       if (
-        salomonPreviewPendingSeekRef.current === null &&
-        !salomonPendingResetSeekRef.current &&
+        sharedPreviewPendingSeekRef.current[projectId] == null &&
+        !sharedPendingResetSeekRef.current[projectId] &&
         v.readyState >= 1 &&
         v.currentTime > 0 &&
         !Number.isNaN(v.currentTime)
       ) {
-        teaserPositionsRef.current[CONTINUOUS_PREVIEW_PROJECT_ID] = v.currentTime;
+        teaserPositionsRef.current[projectId] = v.currentTime;
       }
-      if (salomonOwnerRef.current === 'player') {
-        if (selectedProjectRef.current?.id !== CONTINUOUS_PREVIEW_PROJECT_ID) return;
+      if (sharedOwnersRef.current[projectId] === 'player') {
+        if (selectedProjectRef.current?.id !== projectId) return;
         handleTimeUpdate();
       }
     },
-    onLoadedMetadata: () => {
-      const v = salomonVideoRef.current;
+    onLoadedMetadata: (projectId: string) => {
+      const v = sharedVideosRef.current[projectId];
       if (!v) return;
-      const owner = salomonOwnerRef.current;
+      const owner = sharedOwnersRef.current[projectId] ?? 'parked';
       if (owner === 'player') {
-        if (selectedProjectRef.current?.id !== CONTINUOUS_PREVIEW_PROJECT_ID) return;
+        if (selectedProjectRef.current?.id !== projectId) return;
         handleLoadedMetadata();
         return;
       }
-      const savedTime = teaserPositionsRef.current[CONTINUOUS_PREVIEW_PROJECT_ID] ?? 0;
+      const savedTime = teaserPositionsRef.current[projectId] ?? 0;
       if (savedTime > 0.05) {
         const target =
           Number.isFinite(v.duration) && v.duration > 0
             ? Math.min(savedTime, Math.max(0, v.duration - 0.05))
             : savedTime;
         if (target > 0.05 && Math.abs(v.currentTime - target) > 0.15) {
-          salomonPreviewPendingSeekRef.current = target;
+          sharedPreviewPendingSeekRef.current[projectId] = target;
           v.currentTime = target;
-          if (salomonPreviewSeekTimerRef.current) clearTimeout(salomonPreviewSeekTimerRef.current);
-          salomonPreviewSeekTimerRef.current = setTimeout(() => {
-            if (salomonPreviewPendingSeekRef.current !== null) {
-              salomonPreviewPendingSeekRef.current = null;
+          if (sharedPreviewSeekTimersRef.current[projectId]) {
+            clearTimeout(sharedPreviewSeekTimersRef.current[projectId]);
+          }
+          sharedPreviewSeekTimersRef.current[projectId] = setTimeout(() => {
+            if (sharedPreviewPendingSeekRef.current[projectId] != null) {
+              sharedPreviewPendingSeekRef.current[projectId] = null;
               if (v.readyState >= 2) {
-                scheduleSalomonPreviewReveal(v, salomonOwnerRef.current);
+                scheduleSharedPreviewReveal(projectId, v, sharedOwnersRef.current[projectId] ?? 'parked');
               }
             }
           }, 1500);
@@ -2690,11 +2707,11 @@ function MainView() {
         !selectedProjectRef.current &&
         !isTabHiddenRef.current &&
         ((owner === 'preview-desktop' &&
-          latestPreviewIdRef.current === CONTINUOUS_PREVIEW_PROJECT_ID &&
+          latestPreviewIdRef.current === projectId &&
           !isAboutOpenRef.current &&
           !isArchiveActive) ||
           (owner === 'preview-mobile' &&
-            filteredProjectsRef.current[mobileIndexRef.current]?.id === CONTINUOUS_PREVIEW_PROJECT_ID &&
+            filteredProjectsRef.current[mobileIndexRef.current]?.id === projectId &&
             (activeCategoryRef.current === 'Selected' || isAboutOpenRef.current)) ||
           owner === 'preview-archive-tile');
       if (shouldResumePreview && v.paused) {
@@ -2704,15 +2721,15 @@ function MainView() {
         v.play().catch(() => {});
       }
     },
-    onLoadedData: () => {
-      const v = salomonVideoRef.current;
+    onLoadedData: (projectId: string) => {
+      const v = sharedVideosRef.current[projectId];
       if (!v) return;
-      const owner = salomonOwnerRef.current;
+      const owner = sharedOwnersRef.current[projectId] ?? 'parked';
       if (owner === 'player') {
         if (
-          selectedProjectRef.current?.id === CONTINUOUS_PREVIEW_PROJECT_ID &&
-          !salomonPendingResetSeekRef.current &&
-          salomonAutoplayWantedRef.current &&
+          selectedProjectRef.current?.id === projectId &&
+          !sharedPendingResetSeekRef.current[projectId] &&
+          sharedAutoplayWantedRef.current[projectId] &&
           v.paused
         ) {
           const preferMuted = viewerMutedPrefRef.current === true;
@@ -2729,8 +2746,8 @@ function MainView() {
         }
         return;
       }
-      if (salomonPreviewPendingSeekRef.current !== null) return;
-      if (owner === 'preview-desktop' && latestPreviewIdRef.current !== CONTINUOUS_PREVIEW_PROJECT_ID) {
+      if (sharedPreviewPendingSeekRef.current[projectId] != null) return;
+      if (owner === 'preview-desktop' && latestPreviewIdRef.current !== projectId) {
         v.pause();
         return;
       }
@@ -2739,7 +2756,7 @@ function MainView() {
         !isTabHiddenRef.current &&
         ((owner === 'preview-desktop' && !isAboutOpenRef.current && !isArchiveActive) ||
           (owner === 'preview-mobile' &&
-            filteredProjectsRef.current[mobileIndexRef.current]?.id === CONTINUOUS_PREVIEW_PROJECT_ID &&
+            filteredProjectsRef.current[mobileIndexRef.current]?.id === projectId &&
             (activeCategoryRef.current === 'Selected' || isAboutOpenRef.current)) ||
           owner === 'preview-archive-tile');
       if (shouldPlayPreview && v.paused) {
@@ -2749,19 +2766,19 @@ function MainView() {
         v.play().catch(() => {});
       }
       if (v.readyState >= 2) {
-        scheduleSalomonPreviewReveal(v, owner);
+        scheduleSharedPreviewReveal(projectId, v, owner);
       }
     },
-    onCanPlay: () => {
-      const v = salomonVideoRef.current;
+    onCanPlay: (projectId: string) => {
+      const v = sharedVideosRef.current[projectId];
       if (!v) return;
-      const owner = salomonOwnerRef.current;
+      const owner = sharedOwnersRef.current[projectId] ?? 'parked';
       if (owner === 'player') {
         if (
-          selectedProjectRef.current?.id === CONTINUOUS_PREVIEW_PROJECT_ID &&
-          !salomonPendingResetSeekRef.current
+          selectedProjectRef.current?.id === projectId &&
+          !sharedPendingResetSeekRef.current[projectId]
         ) {
-          if (salomonAutoplayWantedRef.current && v.paused) {
+          if (sharedAutoplayWantedRef.current[projectId] && v.paused) {
             const preferMuted = viewerMutedPrefRef.current === true;
             v.muted = preferMuted;
             v.play().catch(() => {
@@ -2783,8 +2800,8 @@ function MainView() {
             if (typeof vWithRvfc.requestVideoFrameCallback === 'function') {
               vWithRvfc.requestVideoFrameCallback(() => {
                 if (
-                  selectedProjectRef.current?.id === CONTINUOUS_PREVIEW_PROJECT_ID &&
-                  !salomonPendingResetSeekRef.current
+                  selectedProjectRef.current?.id === projectId &&
+                  !sharedPendingResetSeekRef.current[projectId]
                 ) {
                   setHasPlayerFirstFrame(true);
                 }
@@ -2796,8 +2813,8 @@ function MainView() {
         }
         return;
       }
-      if (salomonPreviewPendingSeekRef.current !== null) return;
-      if (owner === 'preview-desktop' && latestPreviewIdRef.current !== CONTINUOUS_PREVIEW_PROJECT_ID) {
+      if (sharedPreviewPendingSeekRef.current[projectId] != null) return;
+      if (owner === 'preview-desktop' && latestPreviewIdRef.current !== projectId) {
         v.pause();
         return;
       }
@@ -2806,7 +2823,7 @@ function MainView() {
         !isTabHiddenRef.current &&
         ((owner === 'preview-desktop' && !isAboutOpenRef.current && !isArchiveActive) ||
           (owner === 'preview-mobile' &&
-            filteredProjectsRef.current[mobileIndexRef.current]?.id === CONTINUOUS_PREVIEW_PROJECT_ID &&
+            filteredProjectsRef.current[mobileIndexRef.current]?.id === projectId &&
             (activeCategoryRef.current === 'Selected' || isAboutOpenRef.current)) ||
           owner === 'preview-archive-tile');
       if (shouldPlayPreview && v.paused) {
@@ -2816,50 +2833,55 @@ function MainView() {
         v.play().catch(() => {});
       }
       if (v.readyState >= 2) {
-        scheduleSalomonPreviewReveal(v, owner);
+        scheduleSharedPreviewReveal(projectId, v, owner);
       }
     },
-    onError: () => {
-      salomonPreviewPendingSeekRef.current = null;
-      salomonPendingResetSeekRef.current = false;
-      const owner = salomonOwnerRef.current;
+    onError: (projectId: string) => {
+      sharedPreviewPendingSeekRef.current[projectId] = null;
+      sharedPendingResetSeekRef.current[projectId] = false;
+      const owner = sharedOwnersRef.current[projectId] ?? 'parked';
       if (owner === 'player') {
-        if (selectedProjectRef.current?.id !== CONTINUOUS_PREVIEW_PROJECT_ID) return;
+        if (selectedProjectRef.current?.id !== projectId) return;
         setHasVideoError(true);
         setIsBuffering(false);
         clearInactivityTimer();
         setIsControlsVisible(true);
       } else if (owner === 'preview-desktop') {
-        handleVideoError(CONTINUOUS_PREVIEW_PROJECT_ID);
+        handleVideoError(projectId);
       } else if (owner === 'preview-mobile') {
-        setMobilePlayingMap((prev) => ({ ...prev, [CONTINUOUS_PREVIEW_PROJECT_ID]: false }));
+        setMobilePlayingMap((prev) => ({ ...prev, [projectId]: false }));
       } else if (owner === 'preview-archive-tile') {
-        setIsArchiveSalomonReady(false);
+        setIsArchiveSharedReadyMap((prev) => ({ ...prev, [projectId]: false }));
       }
     },
-    onFsEnter: () => {
-      if (salomonOwnerRef.current === 'player') setIsFullscreen(true);
+    onFsEnter: (projectId: string) => {
+      if (sharedOwnersRef.current[projectId] === 'player') setIsFullscreen(true);
     },
-    onFsExit: () => {
-      if (salomonOwnerRef.current === 'player') setIsFullscreen(false);
+    onFsExit: (projectId: string) => {
+      if (sharedOwnersRef.current[projectId] === 'player') setIsFullscreen(false);
     },
   };
+
+  const saveActiveSharedVideoPosition = useCallback((muteVideo: boolean): boolean => {
+    const activeProj = selectedProjectRef.current;
+    const v = videoRef.current;
+    if (!v || !activeProj || !isContinuousSameSourceProject(activeProj)) return false;
+    if (v !== sharedVideosRef.current[activeProj.id]) return false;
+    if (v.readyState >= 1 && v.currentTime > 0 && !Number.isNaN(v.currentTime)) {
+      teaserPositionsRef.current[activeProj.id] = v.currentTime;
+    }
+    if (muteVideo) {
+      v.muted = true;
+    }
+    return true;
+  }, []);
 
   const handleGoHome = useCallback(() => {
     clearInactivityTimer();
     playbackSessionRef.current += 1;
     viewerMutedPrefRef.current = null;
     if (videoRef.current) {
-      if (videoRef.current === salomonVideoRef.current) {
-        if (
-          videoRef.current.readyState >= 1 &&
-          videoRef.current.currentTime > 0 &&
-          !Number.isNaN(videoRef.current.currentTime)
-        ) {
-          teaserPositionsRef.current[CONTINUOUS_PREVIEW_PROJECT_ID] = videoRef.current.currentTime;
-        }
-        videoRef.current.muted = true;
-      } else {
+      if (!saveActiveSharedVideoPosition(true)) {
         videoRef.current.pause();
         videoRef.current.muted = true;
       }
@@ -2875,7 +2897,7 @@ function MainView() {
       }
     }
     navigate('/');
-  }, [clearInactivityTimer, navigate]);
+  }, [clearInactivityTimer, navigate, saveActiveSharedVideoPosition]);
 
   const handleClosePlayer = useCallback((e?: React.SyntheticEvent) => {
     if (e) {
@@ -2886,16 +2908,7 @@ function MainView() {
     playbackSessionRef.current += 1;
     viewerMutedPrefRef.current = null;
     if (videoRef.current) {
-      if (videoRef.current === salomonVideoRef.current) {
-        if (
-          videoRef.current.readyState >= 1 &&
-          videoRef.current.currentTime > 0 &&
-          !Number.isNaN(videoRef.current.currentTime)
-        ) {
-          teaserPositionsRef.current[CONTINUOUS_PREVIEW_PROJECT_ID] = videoRef.current.currentTime;
-        }
-        videoRef.current.muted = true;
-      } else {
+      if (!saveActiveSharedVideoPosition(true)) {
         videoRef.current.pause();
         videoRef.current.muted = true;
       }
@@ -2912,7 +2925,7 @@ function MainView() {
     }
     const targetRoute = cameFrom === '/archive' ? '/archive' : '/';
     navigate(targetRoute);
-  }, [clearInactivityTimer, cameFrom, navigate]);
+  }, [clearInactivityTimer, cameFrom, navigate, saveActiveSharedVideoPosition]);
 
   const handlePrev = useCallback(() => {
     clearInactivityTimer();
@@ -2922,18 +2935,11 @@ function MainView() {
     previewHandoffIdRef.current = null;
     playbackSessionRef.current += 1;
     if (videoRef.current) {
-      if (
-        videoRef.current === salomonVideoRef.current &&
-        videoRef.current.readyState >= 1 &&
-        videoRef.current.currentTime > 0 &&
-        !Number.isNaN(videoRef.current.currentTime)
-      ) {
-        teaserPositionsRef.current[CONTINUOUS_PREVIEW_PROJECT_ID] = videoRef.current.currentTime;
-      }
+      saveActiveSharedVideoPosition(true);
       videoRef.current.pause();
     }
     navigate(`/work/${prevProject.id}`, { state: { from: cameFrom || (activeCategory === 'Archive' ? '/archive' : '/') } });
-  }, [clearInactivityTimer, handleCloseProjectInfo, prevProject, navigate, cameFrom, activeCategory]);
+  }, [clearInactivityTimer, handleCloseProjectInfo, prevProject, navigate, cameFrom, activeCategory, saveActiveSharedVideoPosition]);
 
   const handleNext = useCallback(() => {
     clearInactivityTimer();
@@ -2943,18 +2949,11 @@ function MainView() {
     previewHandoffIdRef.current = null;
     playbackSessionRef.current += 1;
     if (videoRef.current) {
-      if (
-        videoRef.current === salomonVideoRef.current &&
-        videoRef.current.readyState >= 1 &&
-        videoRef.current.currentTime > 0 &&
-        !Number.isNaN(videoRef.current.currentTime)
-      ) {
-        teaserPositionsRef.current[CONTINUOUS_PREVIEW_PROJECT_ID] = videoRef.current.currentTime;
-      }
+      saveActiveSharedVideoPosition(true);
       videoRef.current.pause();
     }
     navigate(`/work/${nextProject.id}`, { state: { from: cameFrom || (activeCategory === 'Archive' ? '/archive' : '/') } });
-  }, [clearInactivityTimer, handleCloseProjectInfo, nextProject, navigate, cameFrom, activeCategory]);
+  }, [clearInactivityTimer, handleCloseProjectInfo, nextProject, navigate, cameFrom, activeCategory, saveActiveSharedVideoPosition]);
 
   const handleSurfaceClick = useCallback(() => {
     if (isCreditsOpen || isStillsOpen) return;
@@ -3142,7 +3141,7 @@ function MainView() {
   return (
     <div className="relative min-h-screen w-full bg-bg text-ink selection:bg-ink selection:text-bg">
       <div
-        ref={salomonParkingHostRef}
+        ref={sharedParkingHostRef}
         aria-hidden="true"
         className="fixed left-0 top-0 w-px h-px overflow-hidden opacity-[0.001] pointer-events-none -z-50"
       />
@@ -3355,12 +3354,16 @@ function MainView() {
                     aria-hidden={!isExpanded}
                     onClick={() => {
                       if (isContinuousSameSourceProject(project)) {
+                        const sharedV = sharedVideosRef.current[project.id];
                         const isHoveredPreviewReady = Boolean(
                           activeTeaserRef.current.id === project.id &&
-                            salomonVideoRef.current &&
-                            salomonVideoRef.current.isConnected
+                            sharedOwnersRef.current[project.id] === 'preview-desktop' &&
+                            sharedV &&
+                            sharedV.isConnected &&
+                            !sharedV.paused &&
+                            sharedV.readyState >= 2
                         );
-                        primeSalomonPlaybackOnTap(isHoveredPreviewReady);
+                        primeSharedPlaybackOnTap(project.id, isHoveredPreviewReady);
                       }
                     }}
                     {...rowInteractionProps}
@@ -3420,17 +3423,14 @@ function MainView() {
                     isDesktop={isDesktop}
                     teaserPositionsRef={teaserPositionsRef}
                     isContinuousShared={isContinuousSameSourceProject(project)}
-                    getSharedVideo={getSalomonVideo}
+                    getSharedVideo={getSharedVideo}
                     isPlayerOwningShared={selectedProject?.id === project.id}
                     isTeaserReleased={isTeaserReleased}
-                    sharedVideoReady={isArchiveSalomonReady}
-                    salomonOwnerRef={salomonOwnerRef}
+                    sharedVideoReady={Boolean(isArchiveSharedReadyMap[project.id])}
+                    sharedOwnersRef={sharedOwnersRef}
                     onBeforeOpen={(proj) => {
                       if (isContinuousSameSourceProject(proj)) {
-                        const isTileReady = Boolean(
-                          salomonVideoRef.current && salomonVideoRef.current.isConnected
-                        );
-                        primeSalomonPlaybackOnTap(isTileReady);
+                        primeSharedPlaybackOnTap(proj.id, false);
                       }
                     }}
                   />
@@ -3488,13 +3488,15 @@ function MainView() {
                             opacity:
                               hasReadyMobileFrame ||
                               (selectedProject?.id === project.id &&
-                                Boolean(salomonVideoRef.current && salomonVideoRef.current.readyState >= 2))
+                                Boolean(sharedVideosRef.current[project.id] && sharedVideosRef.current[project.id].readyState >= 2))
                                 ? 1
                                 : 0,
                           }}
                         >
                           <div
-                            ref={mobileSalomonHostRef}
+                            ref={(el) => {
+                              mobileSharedHostRefs.current[project.id] = el;
+                            }}
                             className="absolute inset-0 flex items-center justify-center overflow-hidden pointer-events-none"
                             style={{ opacity: selectedProject?.id === project.id ? 0 : 1 }}
                           />
@@ -3504,7 +3506,9 @@ function MainView() {
                             style={{ opacity: selectedProject?.id === project.id ? 1 : 0 }}
                           >
                             <canvas
-                              ref={mobileSalomonMirrorCanvasRef}
+                              ref={(el) => {
+                                mobileSharedMirrorCanvasRefs.current[project.id] = el;
+                              }}
                               className="w-full h-full object-cover object-center pointer-events-none select-none"
                             />
                           </div>
@@ -3622,12 +3626,7 @@ function MainView() {
                         state={{ from: '/' }}
                         onClick={() => {
                           if (isContinuousSameSourceProject(project)) {
-                            const isCardActive = Boolean(
-                              filteredProjectsRef.current[mobileIndexRef.current]?.id === project.id &&
-                                salomonVideoRef.current &&
-                                salomonVideoRef.current.isConnected
-                            );
-                            primeSalomonPlaybackOnTap(isCardActive);
+                            primeSharedPlaybackOnTap(project.id, false);
                           }
                         }}
                         className={`absolute inset-0 flex flex-col items-center justify-end px-8 pb-16 sm:pb-20 text-inherit no-underline focus:outline-none focus:ring-1 focus:ring-ink/40 transition-opacity duration-300 ${
@@ -3713,10 +3712,10 @@ function MainView() {
                   zIndex={isCurrent ? 3 : 2}
                   shouldPlay={!isTeaserReleased && !isTabHidden}
                   isContinuousShared={isContinuousShared}
-                  getSharedVideo={isContinuousShared ? getSalomonVideo : undefined}
+                  getSharedVideo={isContinuousShared ? getSharedVideo : undefined}
                   isPlayerOwningShared={isContinuousShared && selectedProject?.id === slot.project.id}
                   isTeaserReleased={isTeaserReleased}
-                  salomonOwnerRef={isContinuousShared ? salomonOwnerRef : undefined}
+                  sharedOwnersRef={isContinuousShared ? sharedOwnersRef : undefined}
                   latestPreviewIdRef={latestPreviewIdRef}
                   teaserPositionsRef={teaserPositionsRef}
                   onFirstFrame={handleFirstFrame}
@@ -3779,7 +3778,10 @@ function MainView() {
                 : { duration: 0.65, delay: isProjectFromHome ? 0.05 : 0, ease: [0.5, 0.25, 0, 1] }
             }
             onAnimationStart={() => {
-              if (!selectedProject && videoRef.current && videoRef.current !== salomonVideoRef.current) {
+              const isSharedVideo =
+                videoRef.current !== null &&
+                Object.values(sharedVideosRef.current).includes(videoRef.current);
+              if (!selectedProject && videoRef.current && !isSharedVideo) {
                 videoRef.current.pause();
                 videoRef.current.muted = true;
                 setIsPlaying(false);
@@ -3797,9 +3799,12 @@ function MainView() {
             {/* Full-Viewport Video Player (Displays still poster until first decoded video frame paints, avoiding empty black frame) */}
             <div className="absolute inset-0 flex items-center justify-center w-full h-full pointer-events-none">
               {isContinuousSameSourceProject(selectedProject) ? (
-                <div key="unbound-player-stage" className="relative w-full h-full overflow-hidden pointer-events-none select-none bg-black">
+                <div
+                  key={`continuous-player-stage-${selectedProject.id}`}
+                  className="relative w-full h-full overflow-hidden pointer-events-none select-none bg-black"
+                >
                   <div
-                    ref={playerSalomonHostRef}
+                    ref={playerSharedHostRef}
                     className="w-full h-full flex items-center justify-center overflow-hidden pointer-events-none select-none bg-black"
                   />
                   <div
@@ -3807,7 +3812,7 @@ function MainView() {
                     className="absolute inset-0 flex items-center justify-center overflow-hidden pointer-events-none select-none"
                   >
                     <canvas
-                      ref={playerSalomonExitCanvasRef}
+                      ref={playerSharedExitCanvasRef}
                       className={`w-full h-full ${
                         isFullscreen ? 'object-contain' : 'object-cover'
                       } object-center pointer-events-none select-none`}
@@ -3942,8 +3947,8 @@ function MainView() {
                     const v = videoRef.current;
                     const activeId = selectedProjectRef.current?.id;
                     if (v && activeId) {
-                      if (activeId === CONTINUOUS_PREVIEW_PROJECT_ID) {
-                        salomonAutoplayWantedRef.current = true;
+                      if (isContinuousSameSourceProject(selectedProjectRef.current)) {
+                        sharedAutoplayWantedRef.current[activeId] = true;
                       }
                       const sessionId = ++playbackSessionRef.current;
                       v.muted = viewerMutedPrefRef.current === true;
@@ -4032,14 +4037,7 @@ function MainView() {
                     playbackSessionRef.current += 1;
                     viewerMutedPrefRef.current = null;
                     if (videoRef.current) {
-                      if (
-                        videoRef.current === salomonVideoRef.current &&
-                        videoRef.current.readyState >= 1 &&
-                        videoRef.current.currentTime > 0 &&
-                        !Number.isNaN(videoRef.current.currentTime)
-                      ) {
-                        teaserPositionsRef.current[CONTINUOUS_PREVIEW_PROJECT_ID] = videoRef.current.currentTime;
-                      }
+                      saveActiveSharedVideoPosition(true);
                       videoRef.current.pause();
                       videoRef.current.muted = true;
                     }
@@ -4062,14 +4060,7 @@ function MainView() {
                     playbackSessionRef.current += 1;
                     viewerMutedPrefRef.current = null;
                     if (videoRef.current) {
-                      if (
-                        videoRef.current === salomonVideoRef.current &&
-                        videoRef.current.readyState >= 1 &&
-                        videoRef.current.currentTime > 0 &&
-                        !Number.isNaN(videoRef.current.currentTime)
-                      ) {
-                        teaserPositionsRef.current[CONTINUOUS_PREVIEW_PROJECT_ID] = videoRef.current.currentTime;
-                      }
+                      saveActiveSharedVideoPosition(true);
                       videoRef.current.pause();
                       videoRef.current.muted = true;
                     }
@@ -4535,14 +4526,7 @@ function MainView() {
                           playbackSessionRef.current += 1;
                           viewerMutedPrefRef.current = null;
                           if (videoRef.current) {
-                            if (
-                              videoRef.current === salomonVideoRef.current &&
-                              videoRef.current.readyState >= 1 &&
-                              videoRef.current.currentTime > 0 &&
-                              !Number.isNaN(videoRef.current.currentTime)
-                            ) {
-                              teaserPositionsRef.current[CONTINUOUS_PREVIEW_PROJECT_ID] = videoRef.current.currentTime;
-                            }
+                            saveActiveSharedVideoPosition(true);
                             videoRef.current.pause();
                             videoRef.current.muted = true;
                           }
@@ -4565,14 +4549,7 @@ function MainView() {
                           playbackSessionRef.current += 1;
                           viewerMutedPrefRef.current = null;
                           if (videoRef.current) {
-                            if (
-                              videoRef.current === salomonVideoRef.current &&
-                              videoRef.current.readyState >= 1 &&
-                              videoRef.current.currentTime > 0 &&
-                              !Number.isNaN(videoRef.current.currentTime)
-                            ) {
-                              teaserPositionsRef.current[CONTINUOUS_PREVIEW_PROJECT_ID] = videoRef.current.currentTime;
-                            }
+                            saveActiveSharedVideoPosition(true);
                             videoRef.current.pause();
                             videoRef.current.muted = true;
                           }
@@ -4679,14 +4656,7 @@ function MainView() {
                           playbackSessionRef.current += 1;
                           viewerMutedPrefRef.current = null;
                           if (videoRef.current) {
-                            if (
-                              videoRef.current === salomonVideoRef.current &&
-                              videoRef.current.readyState >= 1 &&
-                              videoRef.current.currentTime > 0 &&
-                              !Number.isNaN(videoRef.current.currentTime)
-                            ) {
-                              teaserPositionsRef.current[CONTINUOUS_PREVIEW_PROJECT_ID] = videoRef.current.currentTime;
-                            }
+                            saveActiveSharedVideoPosition(true);
                             videoRef.current.pause();
                             videoRef.current.muted = true;
                           }
@@ -4709,14 +4679,7 @@ function MainView() {
                           playbackSessionRef.current += 1;
                           viewerMutedPrefRef.current = null;
                           if (videoRef.current) {
-                            if (
-                              videoRef.current === salomonVideoRef.current &&
-                              videoRef.current.readyState >= 1 &&
-                              videoRef.current.currentTime > 0 &&
-                              !Number.isNaN(videoRef.current.currentTime)
-                            ) {
-                              teaserPositionsRef.current[CONTINUOUS_PREVIEW_PROJECT_ID] = videoRef.current.currentTime;
-                            }
+                            saveActiveSharedVideoPosition(true);
                             videoRef.current.pause();
                             videoRef.current.muted = true;
                           }
