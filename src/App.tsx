@@ -916,8 +916,11 @@ function MainView() {
   const location = useLocation();
   const { projectId } = useParams();
 
+  const initialSelectedProject =
+    PROJECTS.find((p) => p.id === SELECTED_PROJECT_ORDER[0]) || PROJECTS[0];
+
   const [hoveredProject, setHoveredProject] = useState<Project | null>(null);
-  const [activeTeaser, setActiveTeaser] = useState<Project>(PROJECTS[0]);
+  const [activeTeaser, setActiveTeaser] = useState<Project>(initialSelectedProject);
   const [isCreditsOpen, setIsCreditsOpen] = useState(false);
   const [isStillsOpen, setIsStillsOpen] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -1198,21 +1201,21 @@ function MainView() {
   };
 
   const videoRef = useRef<HTMLVideoElement>(null);
-  const latestPreviewIdRef = useRef<string>(PROJECTS[0].id);
+  const latestPreviewIdRef = useRef<string>(initialSelectedProject.id);
   const teaserPositionsRef = useRef<Record<string, number>>({});
   const lastTouchTimeRef = useRef<number>(0);
   const hoverIntentTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const poolVideoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
   const [loadedPosters, setLoadedPosters] = useState<Set<string>>(() => new Set());
   const [videoPool, setVideoPool] = useState<PreviewPoolEntry[]>(() =>
-    selectedProject ? [] : [{ project: PROJECTS[0], hasFirstFrame: false }]
+    selectedProject ? [] : [{ project: initialSelectedProject, hasFirstFrame: false }]
   );
   const videoPoolRef = useRef<PreviewPoolEntry[]>(videoPool);
   videoPoolRef.current = videoPool;
   const [activatedMobileIds, setActivatedMobileIds] = useState<Set<string>>(() =>
-    projectId ? new Set() : new Set([PROJECTS[0].id])
+    projectId ? new Set() : new Set([initialSelectedProject.id])
   );
-  const [lastFilledProject, setLastFilledProject] = useState<Project>(PROJECTS[0]);
+  const [lastFilledProject, setLastFilledProject] = useState<Project>(initialSelectedProject);
 
   const registerPoolVideoRef = useCallback((id: string, el: HTMLVideoElement | null) => {
     if (el) {

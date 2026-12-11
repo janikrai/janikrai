@@ -1,10 +1,10 @@
 import { Project } from './types';
 
 export const SELECTED_PROJECT_ORDER: string[] = [
-  'this-is-home',
   'into-the-heat',
-  'unbound',
   'nurses-see-it-all',
+  'this-is-home',
+  'unbound',
   'farm-to-table',
   'for-her',
   'bliss',
@@ -12,10 +12,10 @@ export const SELECTED_PROJECT_ORDER: string[] = [
 ];
 
 export const ARCHIVE_PROJECT_ORDER: string[] = [
-  'this-is-home',
   'into-the-heat',
-  'unbound',
   'nurses-see-it-all',
+  'this-is-home',
+  'unbound',
   'farm-to-table',
   'for-her',
   'bliss',
